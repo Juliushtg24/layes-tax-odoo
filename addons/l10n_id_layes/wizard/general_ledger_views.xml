@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Wizard Buku Besar -->
+    <record id="view_gl_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_id_layes.gl.wizard.form</field>
+        <field name="model">l10n_id_layes.gl.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Buku Besar">
+                <group>
+                    <group>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                        <field name="target_move"/>
+                    </group>
+                    <group>
+                        <field name="journal_ids" widget="many2many_tags"/>
+                        <field name="account_ids" widget="many2many_tags"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_view_screen" type="object"
+                            string="Lihat di Layar" class="btn-primary"/>
+                    <button name="action_print_pdf" type="object"
+                            string="Cetak PDF"/>
+                    <button string="Batal" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Hasil Buku Besar -->
+    <record id="view_gl_line_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.gl.line.list</field>
+        <field name="model">l10n_id_layes.gl.line</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false"
+                  decoration-bf="is_opening">
+                <field name="account_id"/>
+                <field name="date"/>
+                <field name="move_id"/>
+                <field name="partner_id" optional="show"/>
+                <field name="name"/>
+                <field name="debit" sum="Total Debit"/>
+                <field name="credit" sum="Total Kredit"/>
+                <field name="balance"/>
+                <field name="is_opening" column_invisible="1"/>
+                <button name="action_open_move" type="object" icon="fa-external-link"
+                        title="Buka Entri Jurnal" invisible="not move_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_gl_wizard" model="ir.actions.act_window">
+        <field name="name">Buku Besar</field>
+        <field name="res_model">l10n_id_layes.gl.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_gl_wizard"
+              name="Buku Besar"
+              parent="account.menu_finance_reports"
+              action="action_gl_wizard"
+              sequence="20"
+              groups="account.group_account_readonly"/>
+</odoo>

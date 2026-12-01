@@ -1,0 +1,7 @@
+categ = env.ref('product.product_category_all', raise_if_not_found=False) or env['product.category'].search([], limit=1)
+print("CATEG:", categ.name)
+print("INCOME:", categ.property_account_income_categ_id.code, categ.property_account_income_categ_id.name)
+print("EXPENSE:", categ.property_account_expense_categ_id.code, categ.property_account_expense_categ_id.name)
+company = env['res.company'].browse(1)
+print("COMPANY_CHART:", company.chart_template)
+print("SALE_JOURNAL_ACC:", env['account.journal'].search([('type','=','sale'),('company_id','=',1)]).default_account_id.code)

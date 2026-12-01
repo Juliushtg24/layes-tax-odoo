@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Wizard Neraca / Laba Rugi -->
+    <record id="view_financial_report_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_id_layes.financial.report.wizard.form</field>
+        <field name="model">l10n_id_layes.financial.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Laporan Keuangan">
+                <group>
+                    <group>
+                        <field name="report_type" widget="radio"/>
+                        <field name="target_move"/>
+                    </group>
+                    <group>
+                        <field name="date_to"/>
+                        <div class="text-muted" colspan="2">
+                            Kolom: Januari s.d. bulan ini, total tahun berjalan, dan tahun lalu.
+                        </div>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_view_screen" type="object"
+                            string="Lihat di Layar" class="btn-primary"/>
+                    <button name="action_print_pdf" type="object"
+                            string="Cetak PDF"/>
+                    <button name="action_export_xlsx" type="object"
+                            string="Ekspor Excel"/>
+                    <button string="Batal" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Hasil laporan di layar -->
+    <record id="view_financial_report_line_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.financial.report.line.list</field>
+        <field name="model">l10n_id_layes.financial.report.line</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false"
+                  decoration-bf="style in ('header', 'total')"
+                  decoration-muted="style == 'detail'">
+                <field name="style" column_invisible="1"/>
+                <field name="account_id" column_invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="name"/>
+                <field name="m01" optional="show" invisible="style == 'header'"/>
+                <field name="m02" optional="show" invisible="style == 'header'"/>
+                <field name="m03" optional="show" invisible="style == 'header'"/>
+                <field name="m04" optional="show" invisible="style == 'header'"/>
+                <field name="m05" optional="show" invisible="style == 'header'"/>
+                <field name="m06" optional="show" invisible="style == 'header'"/>
+                <field name="m07" optional="show" invisible="style == 'header'"/>
+                <field name="m08" optional="show" invisible="style == 'header'"/>
+                <field name="m09" optional="show" invisible="style == 'header'"/>
+                <field name="m10" optional="show" invisible="style == 'header'"/>
+                <field name="m11" optional="show" invisible="style == 'header'"/>
+                <field name="m12" optional="show" invisible="style == 'header'"/>
+                <field name="total" invisible="style == 'header'"/>
+                <field name="prior" optional="show" invisible="style == 'header'"/>
+                <button name="action_open_account_lines" type="object"
+                        icon="fa-search-plus" title="Lihat Jurnal Item"
+                        invisible="not account_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_financial_report_wizard" model="ir.actions.act_window">
+        <field name="name">Neraca &amp; Laba Rugi</field>
+        <field name="res_model">l10n_id_layes.financial.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_financial_report_wizard"
+              name="Neraca &amp; Laba Rugi"
+              parent="account.menu_finance_reports"
+              action="action_financial_report_wizard"
+              sequence="21"
+              groups="account.group_account_readonly"/>
+</odoo>

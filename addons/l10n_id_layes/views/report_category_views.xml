@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_report_category_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.report.category.list</field>
+        <field name="model">l10n_id_layes.report.category</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="section"/>
+                <field name="code"/>
+                <field name="name"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_report_category" model="ir.actions.act_window">
+        <field name="name">Kategori Laporan</field>
+        <field name="res_model">l10n_id_layes.report.category</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'group_by': 'section'}</field>
+    </record>
+
+    <menuitem id="menu_report_category"
+              name="Kategori Laporan"
+              parent="account.account_account_menu"
+              action="action_report_category"
+              sequence="25"
+              groups="account.group_account_manager"/>
+
+    <record id="view_account_form_l10n_id_layes" model="ir.ui.view">
+        <field name="name">account.account.form.l10n.id.layes</field>
+        <field name="model">account.account</field>
+        <field name="inherit_id" ref="account.view_account_form"/>
+        <field name="arch" type="xml">
+            <field name="account_type" position="after">
+                <field name="l10n_id_report_category_id"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_account_list_l10n_id_layes" model="ir.ui.view">
+        <field name="name">account.account.list.l10n.id.layes</field>
+        <field name="model">account.account</field>
+        <field name="inherit_id" ref="account.view_account_list"/>
+        <field name="arch" type="xml">
+            <field name="account_type" position="after">
+                <field name="l10n_id_report_category_id" optional="show"/>
+            </field>
+        </field>
+    </record>
+</odoo>

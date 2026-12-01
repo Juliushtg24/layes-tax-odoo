@@ -1,0 +1,7 @@
+id,name,model_id,group_id/id,operation,domain
+access_report_category_read,access.report.category.read,l10n_id_layes.report.category,account.group_account_readonly,r,
+access_report_category_manager,access.report.category.manager,l10n_id_layes.report.category,account.group_account_manager,crud,
+access_gl_wizard,access.gl.wizard,l10n_id_layes.gl.wizard,account.group_account_readonly,crud,
+access_gl_line,access.gl.line,l10n_id_layes.gl.line,account.group_account_readonly,crud,
+access_financial_report_wizard,access.financial.report.wizard,l10n_id_layes.financial.report.wizard,account.group_account_readonly,crud,
+access_financial_report_line,access.financial.report.line,l10n_id_layes.financial.report.line,account.group_account_readonly,crud,

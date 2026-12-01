@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Laporan berbasis pivot Journal Items (fitur bawaan Odoo): baris & kolom default seperti sheet Excel.
+         Filter tanggal / cost center memakai pencarian standar. -->
+    <record id="action_pivot_trial_balance" model="ir.actions.act_window">
+        <field name="name">Neraca Saldo</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('display_type', 'not in', ('line_section', 'line_note'))]</field>
+        <field name="context">{'search_default_posted': 1,
+            'pivot_row_groupby': ['account_id'], 'pivot_column_groupby': ['date:month'],
+            'pivot_measures': ['debit', 'credit', 'balance']}</field>
+    </record>
+
+    <record id="action_pivot_receivable_card" model="ir.actions.act_window">
+        <field name="name">Kartu Piutang</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('account_id.account_type', '=', 'asset_receivable')]</field>
+        <field name="context">{'search_default_posted': 1,
+            'pivot_row_groupby': ['partner_id'], 'pivot_column_groupby': ['date:month'],
+            'pivot_measures': ['debit', 'credit', 'balance']}</field>
+    </record>
+
+    <record id="action_pivot_payable_card" model="ir.actions.act_window">
+        <field name="name">Kartu Hutang</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('account_id.account_type', '=', 'liability_payable')]</field>
+        <field name="context">{'search_default_posted': 1,
+            'pivot_row_groupby': ['partner_id'], 'pivot_column_groupby': ['date:month'],
+            'pivot_measures': ['debit', 'credit', 'balance']}</field>
+    </record>
+
+    <!-- shortcut: aging uses today's residual, not residual as of a past date; build a wizard if audits need that -->
+    <record id="action_pivot_receivable_aging" model="ir.actions.act_window">
+        <field name="name">Aging Piutang</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('account_id.account_type', '=', 'asset_receivable'), ('reconciled', '=', False)]</field>
+        <field name="context">{'search_default_posted': 1,
+            'pivot_row_groupby': ['partner_id'], 'pivot_column_groupby': ['date_maturity:month'],
+            'pivot_measures': ['amount_residual']}</field>
+    </record>
+
+    <record id="action_pivot_payable_aging" model="ir.actions.act_window">
+        <field name="name">Aging Hutang</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('account_id.account_type', '=', 'liability_payable'), ('reconciled', '=', False)]</field>
+        <field name="context">{'search_default_posted': 1,
+            'pivot_row_groupby': ['partner_id'], 'pivot_column_groupby': ['date_maturity:month'],
+            'pivot_measures': ['amount_residual']}</field>
+    </record>
+
+    <record id="action_pivot_ppn" model="ir.actions.act_window">
+        <field name="name">Rekap PPN</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('tax_line_id.l10n_id_tax_type', 'in', ('ppn_in', 'ppn_out'))]</field>
+        <field name="context">{'search_default_posted': 1,
+            'pivot_row_groupby': ['tax_line_id'], 'pivot_column_groupby': ['date:month'],
+            'pivot_measures': ['balance']}</field>
+    </record>
+
+    <menuitem id="menu_pivot_trial_balance" name="Neraca Saldo" parent="account.menu_finance_reports"
+              action="action_pivot_trial_balance" sequence="22" groups="account.group_account_readonly"/>
+    <menuitem id="menu_pivot_receivable_card" name="Kartu Piutang" parent="account.menu_finance_reports"
+              action="action_pivot_receivable_card" sequence="23" groups="account.group_account_readonly"/>
+    <menuitem id="menu_pivot_payable_card" name="Kartu Hutang" parent="account.menu_finance_reports"
+              action="action_pivot_payable_card" sequence="24" groups="account.group_account_readonly"/>
+    <menuitem id="menu_pivot_receivable_aging" name="Aging Piutang" parent="account.menu_finance_reports"
+              action="action_pivot_receivable_aging" sequence="25" groups="account.group_account_readonly"/>
+    <menuitem id="menu_pivot_payable_aging" name="Aging Hutang" parent="account.menu_finance_reports"
+              action="action_pivot_payable_aging" sequence="26" groups="account.group_account_readonly"/>
+    <menuitem id="menu_pivot_ppn" name="Rekap PPN" parent="account.menu_finance_reports"
+              action="action_pivot_ppn" sequence="27" groups="account.group_account_readonly"/>
+</odoo>

@@ -1,0 +1,16 @@
+company = env["res.company"].browse(1)
+company.country_id = env.ref("base.id")
+env["account.chart.template"].try_loading("id_layes", company=company, install_demo=False)
+accs = env["account.account"].search_count([("company_ids", "in", 1)])
+taxes = env["account.tax"].search([("company_id", "=", 1)])
+pph = taxes.filtered(lambda t: t.l10n_id_tax_type and t.l10n_id_tax_type.startswith("pph"))
+ppn = taxes.filtered(lambda t: t.l10n_id_tax_type and t.l10n_id_tax_type.startswith("ppn"))
+print("RESULT_ACCOUNTS=%s" % accs)
+print("RESULT_PPN=%s" % len(ppn))
+print("RESULT_PPH=%s" % len(pph))
+print("RESULT_SAMPLE=%s" % env["account.account"].search([("code", "=", "11000-00")]).mapped("name"))
+print("RESULT_NO_CATEGORY=%s" % env["account.account"].search(
+    [("company_ids", "in", 1), ("l10n_id_report_category_id", "=", False)]).mapped("display_name"))
+print("RESULT_JOURNALS=%s" % env["account.journal"].search([("type", "in", ("bank", "cash"))]).mapped(
+    lambda j: "%s->%s" % (j.code, j.default_account_id.code)))
+env.cr.commit()

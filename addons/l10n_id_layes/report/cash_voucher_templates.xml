@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Voucher Kas/Bank (CBRV / CBPV) dan Kwitansi untuk entri di jurnal kas/bank,
+         termasuk entri dari Register Payment. -->
+    <record id="action_report_cash_voucher" model="ir.actions.report">
+        <field name="name">Voucher Kas/Bank</field>
+        <field name="model">account.move</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">l10n_id_layes.report_cash_voucher</field>
+        <field name="print_report_name">'Voucher - %s' % object.name</field>
+        <field name="domain">[('journal_id.type', 'in', ('cash', 'bank'))]</field>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_cash_voucher">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="move">
+                <t t-call="web.external_layout">
+                    <t t-set="cash_lines" t-value="move._l10n_id_cash_lines()"/>
+                    <t t-set="is_receipt" t-value="sum(cash_lines.mapped('balance')) &gt;= 0"/>
+                    <t t-set="total" t-value="abs(sum(cash_lines.mapped('balance')))"/>
+                    <div class="page">
+                        <h4 class="text-center">
+                            <t t-if="is_receipt">CASH BANK RECEIPT VOUCHER (CBRV)</t>
+                            <t t-else="">CASH BANK PAYMENT VOUCHER (CBPV)</t>
+                        </h4>
+                        <table class="table table-borderless table-sm">
+                            <tr>
+                                <td style="width:18%">Nomor</td><td t-out="move.name"/>
+                                <td style="width:18%">Tanggal</td><td><span t-field="move.date"/></td>
+                            </tr>
+                            <tr>
+                                <td>Kas / Bank</td><td t-out="move.journal_id.name"/>
+                                <td t-out="'Terima Dari' if is_receipt else 'Dibayar Kepada'"/>
+                                <td t-out="move.partner_id.name or ''"/>
+                            </tr>
+                            <tr><td>Keterangan</td><td colspan="3" t-out="move.ref or ''"/></tr>
+                        </table>
+                        <table class="table table-sm">
+                            <thead>
+                                <tr><th>Akun</th><th>Keterangan</th><th class="text-end">Jumlah</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="move.line_ids - cash_lines" t-as="line">
+                                    <td t-out="line.account_id.display_name"/>
+                                    <td t-out="line.name or ''"/>
+                                    <td class="text-end" t-out="'{:,.0f}'.format(abs(line.balance))"/>
+                                </tr>
+                            </tbody>
+                            <tfoot>
+                                <tr style="font-weight:bold;">
+                                    <td colspan="2">Total</td>
+                                    <td class="text-end" t-out="'{:,.0f}'.format(total)"/>
+                                </tr>
+                            </tfoot>
+                        </table>
+                        <p><strong>Terbilang:</strong> <i t-out="move._l10n_id_terbilang(total)"/></p>
+                        <table class="table table-bordered text-center mt-4">
+                            <tr>
+                                <td>Dibuat</td><td>Diperiksa</td><td>Disetujui</td>
+                                <td t-out="'Penyetor' if is_receipt else 'Penerima'"/>
+                            </tr>
+                            <tr style="height:70px;"><td/><td/><td/><td/></tr>
+                        </table>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+
+    <record id="action_report_kwitansi" model="ir.actions.report">
+        <field name="name">Kwitansi</field>
+        <field name="model">account.move</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">l10n_id_layes.report_kwitansi</field>
+        <field name="print_report_name">'Kwitansi - %s' % object.name</field>
+        <field name="domain">[('journal_id.type', 'in', ('cash', 'bank'))]</field>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_kwitansi">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="move">
+                <t t-call="web.external_layout">
+                    <t t-set="total" t-value="abs(sum(move._l10n_id_cash_lines().mapped('balance')))"/>
+                    <div class="page">
+                        <h3 class="text-center">KWITANSI</h3>
+                        <table class="table table-borderless" style="font-size:14px;">
+                            <tr><td style="width:25%">No.</td><td t-out="move.name"/></tr>
+                            <tr><td>Telah terima dari</td><td t-out="move.partner_id.name or ''"/></tr>
+                            <tr><td>Uang sejumlah</td><td><i t-out="move._l10n_id_terbilang(total)"/></td></tr>
+                            <tr>
+                                <td>Untuk pembayaran</td>
+                                <td t-out="move.ref or ', '.join(n for n in move.line_ids.mapped('name') if n)"/>
+                            </tr>
+                        </table>
+                        <div class="row mt-4">
+                            <div class="col-6">
+                                <h4 style="border:2px solid #000; display:inline-block; padding:6px 16px;"
+                                    t-out="'Rp %s' % '{:,.0f}'.format(total)"/>
+                            </div>
+                            <div class="col-6 text-center">
+                                <p><span t-field="move.date"/></p>
+                                <p style="margin-top:70px;">( ____________________ )</p>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

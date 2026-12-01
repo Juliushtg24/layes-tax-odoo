@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ================= PDF Buku Besar ================= -->
+    <record id="action_report_gl" model="ir.actions.report">
+        <field name="name">Buku Besar</field>
+        <field name="model">l10n_id_layes.gl.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">l10n_id_layes.report_gl_document</field>
+        <field name="paperformat_id" ref="base.paperformat_euro"/>
+    </record>
+
+    <template id="report_gl_document">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h3 class="text-center">BUKU BESAR</h3>
+                        <p class="text-center">
+                            Periode <span t-field="doc.date_from"/> s.d.
+                            <span t-field="doc.date_to"/>
+                        </p>
+                        <t t-foreach="doc._get_report_data()" t-as="acc">
+                            <h5 class="mt-3">
+                                <span t-out="acc['account'].code"/> -
+                                <span t-out="acc['account'].name"/>
+                            </h5>
+                            <table class="table table-sm">
+                                <thead>
+                                    <tr>
+                                        <th>Tanggal</th>
+                                        <th>Entri</th>
+                                        <th>Keterangan</th>
+                                        <th class="text-end">Debit</th>
+                                        <th class="text-end">Kredit</th>
+                                        <th class="text-end">Saldo</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="acc['lines']" t-as="line">
+                                        <td><span t-field="line.date"/></td>
+                                        <td><span t-out="line.move_id.name or ''"/></td>
+                                        <td><span t-out="line.name"/></td>
+                                        <td class="text-end">
+                                            <span t-field="line.debit"
+                                                  t-options='{"widget": "monetary", "display_currency": line.currency_id}'/>
+                                        </td>
+                                        <td class="text-end">
+                                            <span t-field="line.credit"
+                                                  t-options='{"widget": "monetary", "display_currency": line.currency_id}'/>
+                                        </td>
+                                        <td class="text-end">
+                                            <span t-field="line.balance"
+                                                  t-options='{"widget": "monetary", "display_currency": line.currency_id}'/>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr style="font-weight:bold;">
+                                        <td colspan="3">Total</td>
+                                        <td class="text-end">
+                                            <span t-out="'{:,.0f}'.format(acc['total_debit'])"/>
+                                        </td>
+                                        <td class="text-end">
+                                            <span t-out="'{:,.0f}'.format(acc['total_credit'])"/>
+                                        </td>
+                                        <td class="text-end">
+                                            <span t-out="'{:,.0f}'.format(acc['saldo_akhir'])"/>
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </t>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+
+    <!-- ================= PDF Neraca / Laba Rugi (kolom bulanan) ================= -->
+    <record id="paperformat_a4_landscape" model="report.paperformat">
+        <field name="name">A4 Landscape (Layes)</field>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">40</field>
+        <field name="margin_bottom">20</field>
+        <field name="margin_left">7</field>
+        <field name="margin_right">7</field>
+        <field name="header_spacing">35</field>
+        <field name="dpi">90</field>
+    </record>
+
+    <record id="action_report_financial" model="ir.actions.report">
+        <field name="name">Laporan Keuangan</field>
+        <field name="model">l10n_id_layes.financial.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">l10n_id_layes.report_financial_document</field>
+        <field name="paperformat_id" ref="paperformat_a4_landscape"/>
+    </record>
+
+    <template id="report_financial_document">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.external_layout">
+                    <t t-set="cols" t-value="doc._get_columns()"/>
+                    <div class="page" style="font-size: 9px;">
+                        <h4 class="text-center" t-out="doc._title().upper()"/>
+                        <p class="text-center">Per <span t-field="doc.date_to"/></p>
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>Keterangan</th>
+                                    <th t-foreach="cols" t-as="col" class="text-end" t-out="col[1]"/>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="doc._compute_report_lines()" t-as="line"
+                                    t-att-style="'font-weight:bold;' if line['style'] in ('header', 'total') else ''">
+                                    <td t-att-style="'padding-left:%spx' % {'category': 10, 'detail': 22}.get(line['style'], 0)"
+                                        t-out="line['name']"/>
+                                    <td t-foreach="cols" t-as="col" class="text-end">
+                                        <t t-if="col[0] in line['values']"
+                                           t-out="'{:,.0f}'.format(line['values'][col[0]])"/>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

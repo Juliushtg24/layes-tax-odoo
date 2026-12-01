@@ -1,0 +1,7 @@
+account_mod = env['ir.module.module'].search([('name', '=', 'account')])
+print("account state:", account_mod.state)
+our_mod = env['ir.module.module'].search([('name', '=', 'l10n_id_layes')])
+print("l10n_id_layes state:", our_mod.state)
+admin = env['res.users'].browse(2)
+groups = admin.group_ids.mapped('full_name')
+print("admin accounting groups:", [g for g in groups if 'ccounting' in g or 'illing' in g])
