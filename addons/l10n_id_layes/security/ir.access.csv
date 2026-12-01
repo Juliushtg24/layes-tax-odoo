@@ -9,3 +9,5 @@ access_asset_read,access.asset.read,l10n_id_layes.asset,account.group_account_re
 access_asset_user,access.asset.user,l10n_id_layes.asset,account.group_account_user,crud,
 access_asset_line_read,access.asset.line.read,l10n_id_layes.asset.line,account.group_account_readonly,r,
 access_asset_line_user,access.asset.line.user,l10n_id_layes.asset.line,account.group_account_user,crud,
+access_fiscal_correction_read,access.fiscal.correction.read,l10n_id_layes.fiscal.correction,account.group_account_readonly,r,
+access_fiscal_correction_manager,access.fiscal.correction.manager,l10n_id_layes.fiscal.correction,account.group_account_manager,crud,

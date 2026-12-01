@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Karyawan: data pajak & cost center di tab Payroll -->
+    <record id="view_employee_form_l10n_id" model="ir.ui.view">
+        <field name="name">hr.employee.form.l10n.id.layes.payroll</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_form"/>
+        <field name="arch" type="xml">
+            <group name="payroll_group" position="inside">
+                <group name="l10n_id_payroll" string="Penggajian Indonesia">
+                    <field name="l10n_id_ptkp"/>
+                    <field name="l10n_id_bpjs"/>
+                    <field name="l10n_id_cost_center_id"/>
+                </group>
+            </group>
+        </field>
+    </record>
+
+    <!-- Setting: JKK & batas upah JP -->
+    <record id="res_config_settings_view_form_l10n_id_payroll" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.l10n.id.layes.payroll</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="hr.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='hr']" position="inside">
+                <block title="Penggajian Indonesia (BPJS)" name="l10n_id_payroll_setting_container">
+                    <setting string="Tarif JKK" help="0,24% - 1,74% sesuai tingkat risiko lingkungan kerja.">
+                        <field name="l10n_id_jkk_rate"/>
+                    </setting>
+                    <setting string="Batas Upah Jaminan Pensiun" help="Diperbarui BPJS Ketenagakerjaan setiap Maret.">
+                        <field name="l10n_id_jp_wage_cap"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Komponen gaji & tabel TER -->
+    <record id="view_payroll_component_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payroll.component.list</field>
+        <field name="model">l10n_id_layes.payroll.component</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="code"/>
+                <field name="name"/>
+                <field name="type"/>
+                <field name="account_id"/>
+                <field name="taxable"/>
+                <field name="bpjs_base"/>
+                <field name="recurring"/>
+                <field name="active" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_payroll_component" model="ir.actions.act_window">
+        <field name="name">Komponen Gaji</field>
+        <field name="res_model">l10n_id_layes.payroll.component</field>
+        <field name="view_mode">list</field>
+    </record>
+
+    <record id="view_pph21_ter_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.pph21.ter.list</field>
+        <field name="model">l10n_id_layes.pph21.ter</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="category"/>
+                <field name="upper"/>
+                <field name="rate"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_pph21_ter" model="ir.actions.act_window">
+        <field name="name">Tabel TER PPh 21</field>
+        <field name="res_model">l10n_id_layes.pph21.ter</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'group_by': 'category'}</field>
+    </record>
+
+    <!-- Slip gaji -->
+    <record id="view_payslip_form" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payslip.form</field>
+        <field name="model">l10n_id_layes.payslip</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="employee_id" readonly="state == 'posted'"/>
+                            <field name="run_id" readonly="1"/>
+                            <field name="ptkp_status" readonly="state == 'posted'"/>
+                            <field name="final" readonly="state == 'posted'"/>
+                            <field name="state" invisible="1"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                        <group>
+                            <field name="gross"/>
+                            <field name="taxable_gross"/>
+                            <field name="ter_rate" invisible="final"/>
+                            <field name="pph21"/>
+                            <field name="bpjs_employee"/>
+                            <field name="deduction"/>
+                            <field name="net" class="fw-bold"/>
+                            <field name="bpjs_employer"/>
+                        </group>
+                    </group>
+                    <field name="line_ids" readonly="state == 'posted'">
+                        <list editable="bottom">
+                            <field name="component_id"/>
+                            <field name="type"/>
+                            <field name="currency_id" column_invisible="1"/>
+                            <field name="amount"/>
+                        </list>
+                    </field>
+                    <div class="text-muted">Angka dihitung ulang dengan tombol "Hitung" di batch, dan otomatis saat posting.</div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_payslip_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payslip.list</field>
+        <field name="model">l10n_id_layes.payslip</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="date"/>
+                <field name="employee_id"/>
+                <field name="ptkp_status"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="gross" sum="Total"/>
+                <field name="taxable_gross" sum="Total"/>
+                <field name="ter_rate" optional="show"/>
+                <field name="pph21" sum="Total"/>
+                <field name="bpjs_employee" sum="Total" optional="show"/>
+                <field name="bpjs_employer" sum="Total" optional="show"/>
+                <field name="deduction" sum="Total" optional="hide"/>
+                <field name="net" sum="Total"/>
+                <field name="state" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_payslip_pivot" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payslip.pivot</field>
+        <field name="model">l10n_id_layes.payslip</field>
+        <field name="arch" type="xml">
+            <pivot string="Rekap PPh 21">
+                <field name="date" interval="month" type="row"/>
+                <field name="taxable_gross" type="measure"/>
+                <field name="pph21" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_payslip_search" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payslip.search</field>
+        <field name="model">l10n_id_layes.payslip</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_id"/>
+                <field name="run_id"/>
+                <filter name="posted" string="Diposting" domain="[('state', '=', 'posted')]"/>
+                <filter name="date" string="Periode" date="date"/>
+                <filter name="group_employee" string="Karyawan" context="{'group_by': 'employee_id'}"/>
+                <filter name="group_month" string="Bulan" context="{'group_by': 'date:month'}"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_payslip" model="ir.actions.act_window">
+        <field name="name">Slip Gaji</field>
+        <field name="res_model">l10n_id_layes.payslip</field>
+        <field name="view_mode">list,form,pivot</field>
+    </record>
+
+    <!-- Sheet p1: rekap bruto & PPh 21 per bulan (bahan SPT Masa / bukti potong) -->
+    <record id="action_payslip_pph21" model="ir.actions.act_window">
+        <field name="name">Rekap PPh 21</field>
+        <field name="res_model">l10n_id_layes.payslip</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="context">{'search_default_posted': 1}</field>
+    </record>
+
+    <!-- Batch gaji bulanan -->
+    <record id="view_payslip_run_form" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payslip.run.form</field>
+        <field name="model">l10n_id_layes.payslip.run</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_generate" type="object" string="Buat Slip" class="btn-primary"
+                            invisible="state != 'draft' or slip_ids"/>
+                    <button name="action_generate" type="object" string="Tambah Karyawan Baru"
+                            invisible="state != 'draft' or not slip_ids"/>
+                    <button name="action_compute" type="object" string="Hitung" invisible="state != 'draft'"/>
+                    <button name="action_post" type="object" string="Posting Jurnal Gaji" class="btn-primary"
+                            invisible="state != 'draft' or not slip_ids"/>
+                    <button name="action_print_slips" type="object" string="Cetak Slip" invisible="not slip_ids"/>
+                    <button name="action_draft" type="object" string="Kembali ke Draft" invisible="state != 'posted'"
+                            confirm="Jurnal gaji akan dihapus. Lanjutkan?"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <group>
+                        <group>
+                            <field name="date" readonly="state == 'posted'"/>
+                            <field name="journal_id" readonly="state == 'posted'"/>
+                            <field name="move_id" invisible="not move_id"/>
+                            <field name="company_id" invisible="1"/>
+                            <field name="currency_id" invisible="1"/>
+                        </group>
+                        <group>
+                            <field name="total_gross"/>
+                            <field name="total_pph21"/>
+                            <field name="total_net"/>
+                        </group>
+                    </group>
+                    <field name="slip_ids" readonly="state == 'posted'" context="{'default_run_id': id}">
+                        <list>
+                            <field name="employee_id"/>
+                            <field name="ptkp_status"/>
+                            <field name="final" optional="show"/>
+                            <field name="currency_id" column_invisible="1"/>
+                            <field name="gross" sum="Total"/>
+                            <field name="taxable_gross" optional="show"/>
+                            <field name="ter_rate" optional="show"/>
+                            <field name="pph21" sum="Total"/>
+                            <field name="bpjs_employee" sum="Total"/>
+                            <field name="deduction" sum="Total" optional="show"/>
+                            <field name="net" sum="Total"/>
+                            <field name="bpjs_employer" sum="Total" optional="show"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_payslip_run_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.payslip.run.list</field>
+        <field name="model">l10n_id_layes.payslip.run</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="date"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="total_gross"/>
+                <field name="total_pph21"/>
+                <field name="total_net"/>
+                <field name="state" widget="badge" decoration-success="state == 'posted'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_payslip_run" model="ir.actions.act_window">
+        <field name="name">Batch Gaji</field>
+        <field name="res_model">l10n_id_layes.payslip.run</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_payroll" name="Penggajian" parent="hr.menu_hr_root" sequence="90"
+              groups="hr.group_hr_manager"/>
+    <menuitem id="menu_payslip_run" name="Batch Gaji" parent="menu_payroll" action="action_payslip_run" sequence="1"/>
+    <menuitem id="menu_payslip" name="Slip Gaji" parent="menu_payroll" action="action_payslip" sequence="2"/>
+    <menuitem id="menu_payslip_pph21" name="Rekap PPh 21" parent="menu_payroll" action="action_payslip_pph21"
+              sequence="3"/>
+    <menuitem id="menu_payroll_component" name="Komponen Gaji" parent="menu_payroll"
+              action="action_payroll_component" sequence="10"/>
+    <menuitem id="menu_pph21_ter" name="Tabel TER PPh 21" parent="menu_payroll" action="action_pph21_ter"
+              sequence="11"/>
+</odoo>

@@ -12,6 +12,15 @@ DEFAULT_ACCOUNTS = {
     '15300-00': ('16300-00', '64040-00'),
     '15400-00': ('16400-00', '64050-00'),
 }
+# Kelompok harta fiskal (UU PPh Pasal 11): masa manfaat dalam tahun. Bangunan hanya boleh garis lurus.
+FISCAL_GROUPS = [
+    ('kelompok_1', 'Kelompok 1 (4 tahun)'), ('kelompok_2', 'Kelompok 2 (8 tahun)'),
+    ('kelompok_3', 'Kelompok 3 (16 tahun)'), ('kelompok_4', 'Kelompok 4 (20 tahun)'),
+    ('bangunan_permanen', 'Bangunan Permanen (20 tahun)'),
+    ('bangunan_tidak_permanen', 'Bangunan Tidak Permanen (10 tahun)'),
+]
+FISCAL_LIFE = {'kelompok_1': 4, 'kelompok_2': 8, 'kelompok_3': 16, 'kelompok_4': 20,
+               'bangunan_permanen': 20, 'bangunan_tidak_permanen': 10}
 
 
 class Asset(models.Model):
@@ -57,6 +66,12 @@ class Asset(models.Model):
     book_value = fields.Monetary(string='Nilai Buku', compute='_compute_amounts', store=True)
     disposal_date = fields.Date(string='Tanggal Pelepasan', copy=False)
     disposal_move_id = fields.Many2one('account.move', string='Jurnal Pelepasan', readonly=True, copy=False)
+    fiscal_group = fields.Selection(
+        FISCAL_GROUPS, string='Kelompok Harta (Fiskal)',
+        help='Untuk koreksi fiskal & lampiran SPT. Saat Draft, mengisi masa manfaat sesuai UU PPh Pasal 11.')
+    invoice_line_id = fields.Many2one('account.move.line', string='Baris Tagihan', readonly=True, copy=False,
+                                      index='btree_not_null')
+    invoice_id = fields.Many2one(related='invoice_line_id.move_id', string='Tagihan Pembelian')
 
     @api.depends('value', 'opening_accumulated', 'state', 'line_ids.amount', 'line_ids.move_id.state')
     def _compute_amounts(self):
@@ -73,18 +88,31 @@ class Asset(models.Model):
             if not 0 <= asset.salvage_value + asset.opening_accumulated <= asset.value:
                 raise ValidationError('Nilai residu + akumulasi awal tidak boleh melebihi harga perolehan.')
 
+    @api.model
+    def _default_accounts(self, account):
+        """Akun akumulasi & biaya untuk akun aset (kosong jika akun tidak disusutkan, mis. Tanah)."""
+        codes = DEFAULT_ACCOUNTS.get(account.code)
+        if not codes:
+            return {}
+        Account = self.env['account.account'].with_company(account.company_ids[:1])
+        return {'account_depreciation_id': Account.search([('code', '=', codes[0])], limit=1).id,
+                'account_expense_id': Account.search([('code', '=', codes[1])], limit=1).id}
+
     @api.onchange('account_asset_id')
     def _onchange_account_asset_id(self):
-        codes = DEFAULT_ACCOUNTS.get(self.account_asset_id.code)
-        if codes:
-            Account = self.env['account.account'].with_company(self.company_id)
-            self.account_depreciation_id = Account.search([('code', '=', codes[0])], limit=1)
-            self.account_expense_id = Account.search([('code', '=', codes[1])], limit=1)
+        self.update(self._default_accounts(self.account_asset_id))
 
     @api.onchange('acquisition_date')
     def _onchange_acquisition_date(self):
         if self.acquisition_date and not self.depreciation_start_date:
             self.depreciation_start_date = self.acquisition_date + relativedelta(months=1, day=1)
+
+    @api.onchange('fiscal_group')
+    def _onchange_fiscal_group(self):
+        if self.fiscal_group and self.state == 'draft':
+            self.useful_life = FISCAL_LIFE[self.fiscal_group]
+            if self.fiscal_group.startswith('bangunan'):
+                self.method = 'linear'
 
     @api.ondelete(at_uninstall=False)
     def _unlink_only_draft(self):

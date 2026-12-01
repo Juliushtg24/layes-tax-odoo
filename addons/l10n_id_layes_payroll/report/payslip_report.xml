@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Sheet "Slip Gaji" Excel -->
+    <record id="action_report_payslip" model="ir.actions.report">
+        <field name="name">Slip Gaji</field>
+        <field name="model">l10n_id_layes.payslip</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">l10n_id_layes_payroll.report_payslip</field>
+        <field name="print_report_name">'Slip Gaji %s %s' % (object.employee_id.name, object.date.strftime('%m-%Y'))</field>
+        <field name="binding_model_id" ref="model_l10n_id_layes_payslip"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_payslip">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <t t-set="fmt" t-value="lambda v: '{:,.0f}'.format(v)"/>
+                    <div class="page">
+                        <h4 class="text-center">PERINCIAN GAJI</h4>
+                        <p class="text-center">Bulan <t t-out="o.date.strftime('%m/%Y')"/></p>
+                        <table class="table table-sm table-borderless w-50">
+                            <tr><td>Nama</td><td t-out="o.employee_id.name"/></tr>
+                            <tr><td>Jabatan</td><td t-out="o.employee_id.job_title or ''"/></tr>
+                            <tr><td>Status PTKP</td><td t-out="o.ptkp_status"/></tr>
+                        </table>
+                        <table class="table table-sm">
+                            <thead><tr><th colspan="2">Penghasilan</th></tr></thead>
+                            <tr t-foreach="o.line_ids.filtered(lambda l: l.type == 'earning')" t-as="l">
+                                <td t-out="l.component_id.name"/><td class="text-end" t-out="fmt(l.amount)"/>
+                            </tr>
+                            <tr class="fw-bold"><td>Total Penghasilan</td><td class="text-end" t-out="fmt(o.gross)"/></tr>
+                            <thead><tr><th colspan="2">Pengurangan</th></tr></thead>
+                            <tr><td>Potongan PPh 21</td><td class="text-end" t-out="fmt(o.pph21)"/></tr>
+                            <tr><td>Iuran BPJS (pegawai)</td><td class="text-end" t-out="fmt(o.bpjs_employee)"/></tr>
+                            <tr t-foreach="o.line_ids.filtered(lambda l: l.type == 'deduction')" t-as="l">
+                                <td t-out="l.component_id.name"/><td class="text-end" t-out="fmt(l.amount)"/>
+                            </tr>
+                            <tr class="fw-bold">
+                                <td>GAJI BERSIH</td><td class="text-end" t-out="fmt(o.net)"/>
+                            </tr>
+                        </table>
+                        <p class="text-muted small">
+                            Ditanggung perusahaan: BPJS <t t-out="fmt(o.bpjs_employer)"/>.
+                            Bruto PPh 21: <t t-out="fmt(o.taxable_gross)"/>
+                            <t t-if="not o.final">(TER <t t-out="o.ter_rate"/>%)</t>
+                            <t t-else="">(perhitungan setahun Pasal 17)</t>.
+                        </p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

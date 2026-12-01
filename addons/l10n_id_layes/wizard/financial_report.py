@@ -47,7 +47,15 @@ LAYOUT = {
     ],
 }
 REPORT_TYPES = [('neraca', 'Neraca'), ('laba_rugi', 'Laba Rugi'), ('modal', 'Perubahan Modal'),
-                ('arus_kas', 'Arus Kas'), ('rasio', 'Rasio Keuangan')]
+                ('arus_kas', 'Arus Kas'), ('rasio', 'Rasio Keuangan'),
+                ('pph_final', 'PPh Final UMKM'), ('fiskal', 'Koreksi Fiskal & PPh Badan')]
+YEARLY_REPORTS = {'fiskal'}  # kolom hanya total tahun ini & tahun lalu
+# Pajak tahunan. shortcut: tarif per Desember 2026 (UU HPP, PP 55/2022), konfirmasi ke konsultan pajak.
+PPH_FINAL_RATE = 0.005  # PP 55/2022, dari omzet bulanan
+PPH_BADAN_RATE = 0.22  # Pasal 17 ayat (1) huruf b
+PPH_31E_OMZET, PPH_31E_LIMIT = 4_800_000_000, 50_000_000_000  # fasilitas Pasal 31E: diskon 50% tarif
+TAX_CREDIT_ACCOUNTS = [('13601-00', 'Kredit Pajak PPh 22'), ('13602-00', 'Kredit Pajak PPh 23'),
+                       ('13603-00', 'Kredit Pajak PPh 25')]
 PL_GROUPS = ('income', 'expense')
 # Arus kas (metode tidak langsung): kategori kas, dan kategori kewajiban lancar yang termasuk pendanaan
 CASH_CATEGORIES = {'cat_1_1_kas', 'cat_1_2_bank'}
@@ -89,7 +97,7 @@ class FinancialReportWizard(models.TransientModel):
         """[(field, label, date_from, date_to)]. shortcut: assumes a calendar fiscal year, like the Excel."""
         d = self.date_to
         cols = []
-        for m in range(1, d.month + 1):
+        for m in range(1, 0 if self.report_type in YEARLY_REPORTS else d.month + 1):
             start = date(d.year, m, 1)
             cols.append((f'm{m:02d}', BULAN[m - 1], start, min(d, start + relativedelta(months=1, days=-1))))
         cols.append(('total', f'Total {d.year}', date(d.year, 1, 1), d))
@@ -293,6 +301,75 @@ class FinancialReportWizard(models.TransientModel):
                 {'name': name, 'style': 'ratio', 'values': {f: fn(f) for f, *_ in cols}}
                 for name, fn in rows]
 
+    def _lines_pph_final(self):
+        """Sheet "Hutang PPh Final": omzet (5.1 + 5.2) per bulan x 0,5%, setor paling lambat tgl 15 bulan berikutnya."""
+        pl = self._compute_layout('laba_rugi')[1]
+        zero = {f: 0.0 for f in pl['pendapatan']}
+        keys = _category_keys(self.env['l10n_id_layes.report.category'].search([('section', '=', 'pendapatan')]))
+        rows = [(cat.display_name, pl.get(cat, zero)) for cat, key in keys.items()
+                if key in ('cat_5_1_penjualan_barang', 'cat_5_2_pendapatan_jasa')]
+        omzet = {f: sum(values[f] for _n, values in rows) for f in zero}
+        return [{'name': name, 'style': 'category', 'values': values} for name, values in rows] + [
+            {'name': 'TOTAL OMZET', 'style': 'total', 'values': omzet},
+            {'name': 'PPh Final %s%%' % (PPH_FINAL_RATE * 100), 'style': 'total',
+             'values': {f: round(v * PPH_FINAL_RATE) for f, v in omzet.items()}},
+        ]
+
+    def _lines_fiskal(self):
+        """Sheet P254 / SPT 1771 Lampiran I: laba komersial + koreksi fiskal = penghasilan neto fiskal -> PPh Badan,
+        dikurangi kredit pajak PPh 22/23/25 = PPh Pasal 29."""
+        cols = self._get_columns()
+        pl = self._compute_layout('laba_rugi')[1]
+        Correction = self.env['l10n_id_layes.fiscal.correction']
+        corrections = {f: Correction.search([('company_id', '=', self.env.company.id), ('year', '=', end.year)])
+                       for f, _l, _s, end in cols}
+        lines = [{'name': 'LABA SEBELUM PAJAK (KOMERSIAL)', 'style': 'total', 'values': pl['laba_sebelum_pajak']}]
+        net = dict(pl['laba_sebelum_pajak'])
+        for kind, title, sign in (('positif', 'Koreksi Positif', 1), ('negatif', 'Koreksi Negatif', -1)):
+            lines.append({'name': title.upper(), 'style': 'header', 'values': {}})
+            for name in sorted({c.name for recs in corrections.values() for c in recs if c.kind == kind}):
+                lines.append({'name': name, 'style': 'detail', 'values': {f: sum(
+                    c.amount for c in corrections[f] if c.kind == kind and c.name == name) for f in net}})
+            subtotal = {f: sum(c.amount for c in corrections[f] if c.kind == kind) for f in net}
+            lines.append({'name': 'Total ' + title, 'style': 'total', 'values': subtotal})
+            for f in net:
+                net[f] += sign * subtotal[f]
+        pkp = {f: max(v, 0.0) // 1000 * 1000 for f, v in net.items()}  # shortcut: tanpa kompensasi kerugian
+
+        def pph(f):
+            omzet = pl['pendapatan'][f]
+            facility = 0.0 if omzet > PPH_31E_LIMIT else pkp[f] * min(1.0, _div(PPH_31E_OMZET, omzet))
+            return round(facility * PPH_BADAN_RATE / 2 + (pkp[f] - facility) * PPH_BADAN_RATE)
+
+        tax = {f: pph(f) for f in net}
+        credit_rows, credit = [], {f: 0.0 for f in net}
+        Account = self.env['account.account'].with_company(self.env.company)
+        for code, name in TAX_CREDIT_ACCOUNTS:
+            account = Account.search([('code', '=', code)], limit=1)
+            values = {}
+            for f, _l, start, end in cols:  # debit = PPh yang dipotong pihak lain / disetor sendiri selama tahun
+                domain = [('company_id', '=', self.env.company.id), ('account_id', '=', account.id),
+                          ('date', '>=', start), ('date', '<=', end), ('parent_state', '=', 'posted')]
+                values[f] = self.env['account.move.line']._read_group(domain, [], ['debit:sum'])[0][0] or 0.0
+                credit[f] += values[f]
+            credit_rows.append({'name': name, 'style': 'category', 'values': values})
+        return lines + [
+            {'name': 'PENGHASILAN NETO FISKAL', 'style': 'total', 'values': net},
+            {'name': 'Penghasilan Kena Pajak (dibulatkan ribuan)', 'style': 'category', 'values': pkp},
+            {'name': 'PPh Terutang (Pasal 17 / 31E)', 'style': 'total', 'values': tax},
+            *credit_rows,
+            {'name': 'Total Kredit Pajak', 'style': 'total', 'values': credit},
+            {'name': 'PPh PASAL 29 KURANG (LEBIH) BAYAR', 'style': 'total',
+             'values': {f: tax[f] - credit[f] for f in net}},
+        ]
+
+    def action_compute_fiscal_corrections(self):
+        self.ensure_one()
+        self.env['l10n_id_layes.fiscal.correction']._generate(self.date_to.year, self.env.company)
+        action = self.env['ir.actions.act_window']._for_xml_id('l10n_id_layes.action_fiscal_correction')
+        action['domain'] = [('year', '=', self.date_to.year)]
+        return action
+
     # ------------------------------------------------------------------
     # Aksi
     # ------------------------------------------------------------------
@@ -315,6 +392,7 @@ class FinancialReportWizard(models.TransientModel):
             'res_model': 'l10n_id_layes.financial.report.line',
             'view_mode': 'list',
             'domain': [('wizard_id', '=', self.id)],
+            'context': {'l10n_id_yearly': self.report_type in YEARLY_REPORTS},
         }
 
     def action_print_pdf(self):

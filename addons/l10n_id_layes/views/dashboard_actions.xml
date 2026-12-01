@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Dashboard B1–B11 dari Excel sebagai pivot/grafik bawaan (bisa difilter, di-drill-down, diekspor ke Excel).
+         B9/B10 = Aging Piutang/Hutang per invoice (report_pivot_actions.xml). -->
+
+    <!-- B2/B3: Inventory Qty per transaksi (jenis operasi per gudang/cost center) -->
+    <record id="action_dashboard_stock_moves" model="ir.actions.act_window">
+        <field name="name">Mutasi Stok (Qty)</field>
+        <field name="res_model">stock.move</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="domain">[('state', '=', 'done')]</field>
+        <field name="context">{'pivot_row_groupby': ['product_id'], 'pivot_column_groupby': ['picking_type_id'],
+            'pivot_measures': ['product_qty']}</field>
+    </record>
+
+    <!-- B4: Qty & Total Cost per gudang (cost center) per barang -->
+    <record id="action_dashboard_stock_value" model="ir.actions.act_window">
+        <field name="name">Nilai Persediaan</field>
+        <field name="res_model">stock.quant</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="stock.view_stock_quant_pivot"/>
+        <field name="domain">[('location_id.usage', '=', 'internal')]</field>
+        <field name="context">{'pivot_row_groupby': ['warehouse_id', 'product_id'],
+            'pivot_measures': ['quantity', 'value']}</field>
+    </record>
+
+    <!-- B5/B6: Dashboard Pembelian (tren harian, per vendor, per produk). Journal Items: nilai positif. -->
+    <record id="action_dashboard_purchase" model="ir.actions.act_window">
+        <field name="name">Dashboard Pembelian</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('move_id.move_type', 'in', ('in_invoice', 'in_refund')), ('display_type', '=', 'product'),
+            ('parent_state', '=', 'posted')]</field>
+        <field name="context">{'pivot_row_groupby': ['partner_id'], 'pivot_column_groupby': ['date:month'],
+            'pivot_measures': ['balance', 'quantity'],
+            'graph_groupbys': ['date:day'], 'graph_mode': 'line', 'graph_measure': 'balance'}</field>
+    </record>
+
+    <!-- B7/B8: Dashboard Penjualan (tren harian, per customer, per produk) -->
+    <record id="action_dashboard_sales" model="ir.actions.act_window">
+        <field name="name">Dashboard Penjualan</field>
+        <field name="res_model">account.invoice.report</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="domain">[('move_type', 'in', ('out_invoice', 'out_refund')), ('state', '=', 'posted')]</field>
+        <field name="context">{'pivot_row_groupby': ['partner_id'], 'pivot_column_groupby': ['invoice_date:month'],
+            'pivot_measures': ['price_subtotal', 'quantity'],
+            'graph_groupbys': ['invoice_date:day'], 'graph_mode': 'line', 'graph_measure': 'price_subtotal'}</field>
+    </record>
+
+    <!-- B11: Kas dan Bank, masuk / keluar / saldo per akun -->
+    <record id="action_dashboard_cash_bank" model="ir.actions.act_window">
+        <field name="name">Kas dan Bank</field>
+        <field name="res_model">account.move.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="view_id" ref="account.view_move_line_pivot"/>
+        <field name="domain">[('account_id.account_type', '=', 'asset_cash')]</field>
+        <field name="context">{'search_default_posted': 1, 'pivot_row_groupby': ['account_id'],
+            'pivot_measures': ['debit', 'credit', 'balance']}</field>
+    </record>
+
+    <menuitem id="menu_dashboard" name="Dashboard" parent="account.menu_finance_reports" sequence="29"
+              groups="account.group_account_readonly"/>
+    <menuitem id="menu_pivot_pl_cost_center" name="B1 Laba Rugi per Cost Center" parent="menu_dashboard"
+              action="action_pivot_pl_cost_center" sequence="1"/>
+    <menuitem id="menu_dashboard_stock_moves" name="B2/B3 Mutasi Stok (Qty)" parent="menu_dashboard"
+              action="action_dashboard_stock_moves" sequence="2"/>
+    <menuitem id="menu_dashboard_stock_value" name="B4 Nilai Persediaan" parent="menu_dashboard"
+              action="action_dashboard_stock_value" sequence="4"/>
+    <menuitem id="menu_dashboard_purchase" name="B5/B6 Dashboard Pembelian" parent="menu_dashboard"
+              action="action_dashboard_purchase" sequence="5"/>
+    <menuitem id="menu_dashboard_sales" name="B7/B8 Dashboard Penjualan" parent="menu_dashboard"
+              action="action_dashboard_sales" sequence="7"/>
+    <menuitem id="menu_dashboard_receivable" name="B9 Piutang per Invoice" parent="menu_dashboard"
+              action="action_pivot_receivable_aging" sequence="9"/>
+    <menuitem id="menu_dashboard_payable" name="B10 Hutang per Invoice" parent="menu_dashboard"
+              action="action_pivot_payable_aging" sequence="10"/>
+    <menuitem id="menu_dashboard_cash_bank" name="B11 Kas dan Bank" parent="menu_dashboard"
+              action="action_dashboard_cash_bank" sequence="11"/>
+</odoo>

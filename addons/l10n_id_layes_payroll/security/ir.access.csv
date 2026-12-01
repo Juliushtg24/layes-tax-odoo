@@ -1,0 +1,8 @@
+id,name,model_id,group_id/id,operation,domain
+access_payroll_component_user,access.payroll.component.user,l10n_id_layes.payroll.component,hr.group_hr_user,r,
+access_payroll_component_manager,access.payroll.component.manager,l10n_id_layes.payroll.component,hr.group_hr_manager,crud,
+access_pph21_ter_user,access.pph21.ter.user,l10n_id_layes.pph21.ter,hr.group_hr_user,r,
+access_pph21_ter_manager,access.pph21.ter.manager,l10n_id_layes.pph21.ter,hr.group_hr_manager,crud,
+access_payslip_run_manager,access.payslip.run.manager,l10n_id_layes.payslip.run,hr.group_hr_manager,crud,
+access_payslip_manager,access.payslip.manager,l10n_id_layes.payslip,hr.group_hr_manager,crud,
+access_payslip_line_manager,access.payslip.line.manager,l10n_id_layes.payslip.line,hr.group_hr_manager,crud,

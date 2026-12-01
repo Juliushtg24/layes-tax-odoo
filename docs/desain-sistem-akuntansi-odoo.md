@@ -556,15 +556,41 @@ Tetap di `l10n_id_layes` (bukan modul `layes_fixed_asset` terpisah):
 | FA Jurnal | Cron harian memposting penyusutan yang jatuh tempo (akhir bulan): Dr biaya / Cr akumulasi. Konfirmasi aset langsung menyusulkan bulan yang sudah lewat |
 | (tidak ada di Excel) | Pelepasan/penjualan: Dr Akumulasi, Dr `75025-00` (nilai buku), Cr Aset. Hasil jual diinvoice ke `75025-00` |
 | Laporan Modal, Laporan Arus Kas, Ratio | Jenis laporan baru di wizard *Laporan Keuangan* (kolom bulanan, total tahun, tahun lalu; layar/PDF/Excel). Arus kas metode tidak langsung dari mutasi Kategori Laporan; saldo akhir = Kas + Bank di Neraca |
-| B1 Laba Rugi per Cost Center | Pivot Item Analitik: akun × cost center (rencana analitik bawaan) |
+| B1–B11 Dashboard | *Reporting → Dashboard*: pivot/grafik bawaan dengan pengelompokan default. B1 LR per cost center (item analitik, rencana analitik bawaan), B2/B3 mutasi stok per jenis operasi, B4 qty & nilai persediaan per gudang, B5/B6 pembelian (Journal Items tagihan), B7/B8 penjualan (Invoice Analysis), B9/B10 piutang/hutang per invoice + umur, B11 kas & bank masuk/keluar |
+| (input manual FA Register) | Tombol **Buat Aset** di tagihan pembelian terposting: satu aset Draft per baris akun 15000/15200/15300/15400 (Tanah tidak disusutkan) |
+| (tidak ada di Excel) | **Kelompok Harta** fiskal di aset; saat Draft mengisi masa manfaat UU PPh Pasal 11 (bangunan: garis lurus). Dipakai koreksi fiskal di Fase 4 |
 
-Belum: dashboard B2–B11 (pakai pivot/grafik bawaan), tombol "Buat Aset" dari tagihan, kelompok harta fiskal (masuk Fase 4 bersama koreksi fiskal). Diuji oleh `scripts/smoke_test_fase3.py`.
+Diuji oleh `scripts/smoke_test_fase3.py`.
+
+### Status Fase 4 (1 Desember 2026)
+
+Penggajian dibuat sebagai modul terpisah **`l10n_id_layes_payroll`** (butuh `hr`; data gaji hanya untuk grup *HR Administrator*). Pajak tahunan tetap di `l10n_id_layes`. Pertanyaan terbuka #1 dan #4 (§9) belum dijawab, jadi dipakai rekomendasi dokumen ini: penggajian di dalam sistem, laporan PPh Final tersedia, tapi PPh Badan dihitung dengan tarif umum.
+
+| Excel | Odoo 20 |
+|---|---|
+| Emlployee (Status TK/K) | Karyawan → tab Payroll: **Status PTKP** (TK/0–K/3, saran otomatis dari status kawin & jumlah anak), Peserta BPJS, Cost Center. Gaji pokok = *Wage* bawaan |
+| Sheet Gaji, Bonus, THR, T_*, Pot_* | **Komponen Gaji** (penghasilan/potongan, akun, objek PPh, dasar upah BPJS, berulang). Awal: Gaji, Lembur, Bonus, THR, Tunjangan Transport/Makan/Pengobatan/Pajak, Potongan Pinjaman/Kasbon |
+| Sheet 1–12 (PPh 21 per bulan) | **Batch Gaji** per bulan → slip per karyawan (Buat Slip: Gaji dari Wage + komponen berulang dari slip terakhir). PPh 21 **TER** A/B/C (PP 58/2023, tabel 44/40/41 lapisan sebagai data) Jan–Nov; **Desember / masa terakhir**: Pasal 17 setahun − PPh yang sudah dipotong (biaya jabatan 5% maks 500 rb/bln, iuran JHT+JP pegawai, PTKP) |
+| (tidak ada) | **BPJS**: Kesehatan 4%+1% (upah maks 12 jt), JHT 3,7%+2%, JP 2%+1% (batas upah di Setting), JKK (tarif di Setting), JKM 0,3%. Premi JKK, JKM, Kesehatan perusahaan masuk bruto PPh 21 |
+| p2 Jurnal Gaji | Posting batch → satu jurnal: Dr biaya per komponen & `60070-00` BPJS Perusahaan (dengan cost center) / Cr potongan (`11200-00` Piutang Karyawan), `22503-00` Hutang BPJS, `22000-00` Hutang PPh 21, `22501-00` Accrued Gaji |
+| Slip Gaji, p1 | Cetak **Slip Gaji** (PDF); **Rekap PPh 21** (pivot bruto & PPh 21 per bulan) |
+| Hutang PPh Final | Jenis laporan **PPh Final UMKM**: omzet 5.1 + 5.2 per bulan × 0,5% |
+| P254, kolom Fiscal Trial Balance | **Koreksi Fiskal** (Akuntansi → Koreksi Fiskal; positif/negatif per akun per tahun). Tombol *Hitung Koreksi Otomatis*: selisih penyusutan komersial vs fiskal per aset (Kelompok Harta, mulai bulan perolehan, tanpa residu) + selisih nilai buku pelepasan + akun non-fiskal (`70010` bunga, `70020` pajak jasa giro, `69020` sumbangan, `75040` sanksi pajak) |
+| P251–P253 (SPT 1771) | Jenis laporan **Koreksi Fiskal & PPh Badan**: laba komersial → neto fiskal → PKP → PPh terutang 22% dengan fasilitas Pasal 31E → kredit pajak → **PPh 29**. Kolom tahun ini & tahun lalu; layar/PDF/Excel sebagai angka lampiran SPT |
+| P255–P257 | **Daftar Kredit Pajak (PPh 22/23/25)**: debit akun Uang Muka Pajak; no. bukti potong di label jurnal |
+
+COA ditambah 3 akun: `11200-00` Piutang Karyawan, `22503-00` Hutang BPJS, `60070-00` BPJS Perusahaan. Untuk DB yang sudah ada: `-u l10n_id_layes`, lalu `scripts/reload_chart.py` (sekarang `force_create=True` agar akun baru ikut dibuat), lalu `-i l10n_id_layes_payroll`.
+
+Belum dicakup: tunjangan pajak *gross-up* otomatis, pegawai tidak tetap / bukan pegawai (TER harian, PPh 21 final pesangon), tarif lebih tinggi tanpa NPWP, kompensasi kerugian fiskal, ekspor bukti potong format Coretax. Kriteria "sesuai kalkulator resmi DJP" diuji dengan kasus hitung manual dari aturan (bukan dari kalkulator DJP), dan **wajib dicek konsultan pajak**.
+
+Diuji oleh `scripts/smoke_test_fase4.py`.
 
 ### Strategi pengujian
 
 1. **Kunci jawaban dari Excel**: impor transaksi data contoh Excel ke Odoo, lalu bandingkan Neraca Saldo per akun per bulan dengan sheet Trial Balance Excel. Selisih harus 0, kecuali selisih yang memang disengaja (HPP AVCO vs standard cost sebelum koreksi), yang didokumentasikan.
 2. **Unit test Odoo** (`TransactionCase`) untuk perhitungan PPh 21 TER, penyusutan, kompensasi PPN, dan aturan posting voucher.
-3. **Smoke test** end-to-end yang sudah ada (`scripts/smoke_test_flow.py`) diperluas per fase.
+3. **Smoke test** end-to-end yang sudah ada (`scripts/smoke_test_flow.py`) diperluas per fase (`smoke_test_fase2/3/4.py`). Keempatnya tetap lulus di DB yang sudah berisi data contoh.
+4. **Data contoh** (`scripts/seed_demo.py`): master Excel (2 cost center, 11 vendor, 7 customer, 13 barang, 2 BoM) + transaksi Jan–Nov 2026 bertanggal historis (freezegun): saldo awal per 31-12-2025, setoran modal, pembelian & penjualan tiap bulan dengan cost center, Transfer AG, sample, stock opname, 4 perakitan, 3 aset dari tombol "Buat Aset", gaji + PPh 21, setor PPh 23, kompensasi PPN bulanan, pelunasan sebagian. Sekali jalan (dilewati jika sudah ada), di-commit.
 
 ---
 

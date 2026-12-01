@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Indonesia - Akuntansi Layes',
-    'version': '20.0.3.0.0',
+    'version': '20.0.4.0.0',
     'category': 'Accounting/Localizations/Account Charts',
     'countries': ['id'],
     'summary': 'Akuntansi Indonesia ala "Software Akuntansi Excel 2.0": COA, PPN 12%, PPh, laporan',
@@ -17,7 +17,9 @@ Lihat docs/desain-sistem-akuntansi-odoo.md.
 * Cetak Voucher Kas/Bank (CBRV/CBPV) & Kwitansi dengan terbilang
 * e-Faktur memakai modul bawaan l10n_id_efaktur_coretax
 * Fase 3: Aset Tetap (Garis Lurus / Saldo Menurun, posting bulanan, pelepasan); Laporan Perubahan Modal,
-  Arus Kas, Rasio Keuangan; Laba Rugi per Cost Center
+  Arus Kas, Rasio Keuangan; Dashboard B1-B11; Buat Aset dari tagihan; kelompok harta fiskal
+* Fase 4: PPh Final UMKM, Koreksi Fiskal & PPh Badan (Pasal 17/31E, PPh 29), Daftar Kredit Pajak.
+  Penggajian ada di modul l10n_id_layes_payroll
     """,
     'author': 'Layes',
     'website': 'https://www.example.com',
@@ -38,6 +40,8 @@ Lihat docs/desain-sistem-akuntansi-odoo.md.
         'views/account_tax_views.xml',
         'views/report_pivot_actions.xml',
         'views/asset_views.xml',
+        'views/dashboard_actions.xml',
+        'views/tax_views.xml',
         'wizard/general_ledger_views.xml',
         'wizard/financial_report_views.xml',
         'report/report_templates.xml',

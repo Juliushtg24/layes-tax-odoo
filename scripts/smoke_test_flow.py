@@ -24,6 +24,13 @@ def check(name, got, expected):
     print('OK', name)
 
 
+Wizard = env['l10n_id_layes.financial.report.wizard']
+report = lambda kind: {l['name']: l['values'] for l in
+                       Wizard.create({'report_type': kind, 'date_to': date(2026, 3, 31)})._compute_report_lines()}
+# DB boleh berisi data (mis. scripts/seed_demo.py): laba diperiksa sebagai selisih terhadap kondisi awal
+base_profit = report('laba_rugi')['LABA BERSIH']
+base_bs_profit = report('neraca')['Laba (Rugi) Tahun Berjalan']['total']
+
 # 1. Penjualan (aturan Excel "TableTRXPenjualan"): 2 x 1.000.000, diskon 100.000, PPN 12% non-mewah,
 #    PPh 23 dipotong pelanggan. DPP 1.900.000 -> PPN 209.000, PPh 38.000, tagihan 2.071.000.
 customer = env['res.partner'].create({'name': 'PT Pelanggan Uji'})
@@ -91,17 +98,16 @@ assert 'CBPV' in html and 'Lima ratus ribu rupiah' in html
 print('OK voucher CBPV kas keluar')
 
 # 5. Laporan. Laba bersih = pendapatan (2.000.000 - 100.000) - biaya (5.000.000 + 500.000).
-Wizard = env['l10n_id_layes.financial.report.wizard']
-pl = Wizard.create({'report_type': 'laba_rugi', 'date_to': date(2026, 3, 31)})
-pl_lines = {l['name']: l['values'] for l in pl._compute_report_lines()}
-check('laba bersih Maret & total', (pl_lines['LABA BERSIH']['m03'], pl_lines['LABA BERSIH']['total']),
+profit = report('laba_rugi')['LABA BERSIH']
+check('laba bersih Maret & total', tuple(round(profit[f] - base_profit[f]) for f in ('m03', 'total')),
       (-3_600_000, -3_600_000))
 
 bs = Wizard.create({'report_type': 'neraca', 'date_to': date(2026, 3, 31)})
 bs_lines = {l['name']: l['values'] for l in bs._compute_report_lines()}
 for col, _label, _s, _e in bs._get_columns():
     assert round(bs_lines['TOTAL ASET'][col]) == round(bs_lines['TOTAL KEWAJIBAN DAN MODAL'][col]), col
-check('neraca: laba tahun berjalan', round(bs_lines['Laba (Rugi) Tahun Berjalan']['total']), -3_600_000)
+check('neraca: laba tahun berjalan',
+      round(bs_lines['Laba (Rugi) Tahun Berjalan']['total'] - base_bs_profit), -3_600_000)
 print('OK neraca seimbang di semua kolom')
 
 Report._render_qweb_html('l10n_id_layes.action_report_financial', bs.ids)
