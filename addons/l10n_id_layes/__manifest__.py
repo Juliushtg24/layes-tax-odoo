@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Indonesia - Akuntansi Layes',
-    'version': '20.0.2.0.0',
+    'version': '20.0.3.0.0',
     'category': 'Accounting/Localizations/Account Charts',
     'countries': ['id'],
     'summary': 'Akuntansi Indonesia ala "Software Akuntansi Excel 2.0": COA, PPN 12%, PPh, laporan',
@@ -16,6 +16,8 @@ Lihat docs/desain-sistem-akuntansi-odoo.md.
 * Neraca Saldo, Kartu & Aging Piutang/Hutang, Rekap PPN (pivot)
 * Cetak Voucher Kas/Bank (CBRV/CBPV) & Kwitansi dengan terbilang
 * e-Faktur memakai modul bawaan l10n_id_efaktur_coretax
+* Fase 3: Aset Tetap (Garis Lurus / Saldo Menurun, posting bulanan, pelepasan); Laporan Perubahan Modal,
+  Arus Kas, Rasio Keuangan; Laba Rugi per Cost Center
     """,
     'author': 'Layes',
     'website': 'https://www.example.com',
@@ -23,8 +25,11 @@ Lihat docs/desain-sistem-akuntansi-odoo.md.
     'depends': [
         'account',
         'l10n_id_efaktur_coretax',  # e-Faktur Coretax bawaan (menggantikan ekspor CSV lama)
+        'stock_account',  # Fase 2: persediaan AVCO perpetual
+        'mrp_account',  # Fase 2: assembly / Bill of Material
     ],
     'data': [
+        'security/res_groups.xml',
         'security/ir.access.csv',
         'data/report_category_data.xml',
         'views/report_category_views.xml',
@@ -32,6 +37,7 @@ Lihat docs/desain-sistem-akuntansi-odoo.md.
         'views/res_partner_views.xml',
         'views/account_tax_views.xml',
         'views/report_pivot_actions.xml',
+        'views/asset_views.xml',
         'wizard/general_ledger_views.xml',
         'wizard/financial_report_views.xml',
         'report/report_templates.xml',

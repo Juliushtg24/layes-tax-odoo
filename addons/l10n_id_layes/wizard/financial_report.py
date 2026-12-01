@@ -46,16 +46,32 @@ LAYOUT = {
         ('laba_bersih', ('LABA BERSIH', [('laba_sebelum_pajak', 1), ('pajak', -1)])),
     ],
 }
+REPORT_TYPES = [('neraca', 'Neraca'), ('laba_rugi', 'Laba Rugi'), ('modal', 'Perubahan Modal'),
+                ('arus_kas', 'Arus Kas'), ('rasio', 'Rasio Keuangan')]
+PL_GROUPS = ('income', 'expense')
+# Arus kas (metode tidak langsung): kategori kas, dan kategori kewajiban lancar yang termasuk pendanaan
+CASH_CATEGORIES = {'cat_1_1_kas', 'cat_1_2_bank'}
+FINANCING_CATEGORIES = {'cat_3_3_hutang_bank', 'cat_3_3_hutang_deviden',
+                        'cat_3_5_hutang_jangka_panjang_yg_jatuh_tempo'}
+RECEIVABLE_CATEGORIES = {'cat_1_3_piutang_usaha_pihak_ketiga', 'cat_1_3_piutang_usaha_inter_co',
+                         'cat_1_3_piutang_lain_lain_pihak_ketiga', 'cat_1_3_piutang_lain_lain_inter_co'}
+
+
+def _div(a, b):
+    return a / b if b else 0.0
+
+
+def _category_keys(categories):
+    """{kategori: xmlid tanpa modul}, mis. 'cat_1_1_kas'."""
+    ext = categories.get_external_id()
+    return {c: ext[c.id].split('.')[-1] for c in categories}
 
 
 class FinancialReportWizard(models.TransientModel):
     _name = 'l10n_id_layes.financial.report.wizard'
-    _description = 'Wizard Laporan Keuangan (Neraca / Laba Rugi)'
+    _description = 'Wizard Laporan Keuangan'
 
-    report_type = fields.Selection(
-        selection=[('neraca', 'Neraca'), ('laba_rugi', 'Laba Rugi')],
-        string='Jenis Laporan', required=True, default='neraca',
-    )
+    report_type = fields.Selection(selection=REPORT_TYPES, string='Jenis Laporan', required=True, default='neraca')
     date_to = fields.Date(
         string='Per Tanggal', required=True,
         default=lambda self: fields.Date.context_today(self),
@@ -93,28 +109,37 @@ class FinancialReportWizard(models.TransientModel):
         groups = self.env['account.move.line']._read_group(domain, ['account_id'], ['balance:sum'])
         return {account: balance for account, balance in groups if balance}
 
-    def _compute_report_lines(self):
-        """Daftar baris: {'name', 'style' (header/category/detail/total), 'account', 'values': {field: amount}}."""
-        self.ensure_one()
-        cols = self._get_columns()
-        is_bs = self.report_type == 'neraca'
-        data = {f: self._balances(None if is_bs else start, end) for f, _l, start, end in cols}
-        groups = ('asset', 'liability', 'equity') if is_bs else ('income', 'expense')
-        accounts = self.env['account.account'].browse({a.id for d in data.values() for a in d})
-        used = accounts.filtered(lambda a: a.internal_group in groups)
-        missing = used.filtered(lambda a: not a.l10n_id_report_category_id)
+    def _check_categories(self, accounts):
+        missing = accounts.filtered(lambda a: not a.l10n_id_report_category_id)
         if missing:
             raise UserError(
                 'Akun berikut punya saldo tapi belum punya Kategori Laporan, '
                 'sehingga tidak bisa masuk laporan:\n%s\n\nIsi kolom Kategori Laporan di Bagan Akun.'
                 % '\n'.join(missing.mapped('display_name')))
 
+    def _compute_report_lines(self):
+        """Baris: {'name', 'style' (header/category/detail/total/ratio), 'account', 'values': {field: amount}}."""
+        self.ensure_one()
+        if self.report_type in LAYOUT:
+            return self._compute_layout(self.report_type)[0]
+        return getattr(self, '_lines_' + self.report_type)()
+
+    def _compute_layout(self, report_type):
+        """Neraca / Laba Rugi -> (baris, totals). totals: per kelompok, per baris total, dan per kategori."""
+        cols = self._get_columns()
+        is_bs = report_type == 'neraca'
+        data = {f: self._balances(None if is_bs else start, end) for f, _l, start, end in cols}
+        groups = ('asset', 'liability', 'equity') if is_bs else PL_GROUPS
+        accounts = self.env['account.account'].browse({a.id for d in data.values() for a in d})
+        used = accounts.filtered(lambda a: a.internal_group in groups)
+        self._check_categories(used)
+
         def vals(fn):
             return {f: fn(f) for f, *_ in cols}
 
         categories = self.env['l10n_id_layes.report.category'].search([])
         lines, totals = [], {}
-        for key, spec in LAYOUT[self.report_type]:
+        for key, spec in LAYOUT[report_type]:
             if isinstance(spec, tuple):  # baris total hitungan
                 title, parts = spec
                 totals[key] = vals(lambda f: sum(coef * totals[k][f] for k, coef in parts))
@@ -125,7 +150,7 @@ class FinancialReportWizard(models.TransientModel):
             section_total = vals(lambda f: 0.0)
             for cat in categories.filtered(lambda c: c.section == key):
                 cat_accounts = used.filtered(lambda a: a.l10n_id_report_category_id == cat).sorted('code')
-                cat_vals = vals(lambda f: sign * sum(data[f].get(a, 0.0) for a in cat_accounts))
+                cat_vals = totals[cat] = vals(lambda f: sign * sum(data[f].get(a, 0.0) for a in cat_accounts))
                 lines.append({'name': cat.display_name, 'style': 'category', 'values': cat_vals})
                 for acc in cat_accounts:
                     lines.append({'name': f'{acc.code} {acc.name}', 'style': 'detail', 'account': acc,
@@ -149,13 +174,130 @@ class FinancialReportWizard(models.TransientModel):
                         section_total[f] += values[f]
             totals[key] = section_total
             lines.append({'name': f'Total {spec}', 'style': 'total', 'values': section_total})
+        return lines, totals
+
+    def _mutations(self):
+        """Per kolom: (mutasi kategori neraca [kredit - debit], laba rugi kolom, saldo per akun sebelum kolom)."""
+        cols = self._get_columns()
+        result = {}
+        for f, _l, start, end in cols:
+            mutation = self._balances(start, end)
+            self._check_categories(self.env['account.account'].browse(
+                [a.id for a in mutation if a.internal_group in ('asset', 'liability', 'equity')]))
+            by_cat = {}
+            for account, balance in mutation.items():
+                if account.internal_group not in PL_GROUPS:
+                    cat = account.l10n_id_report_category_id
+                    by_cat[cat] = by_cat.get(cat, 0.0) - balance
+            profit = -sum(b for a, b in mutation.items() if a.internal_group in PL_GROUPS)
+            result[f] = (by_cat, profit, self._balances(None, start - relativedelta(days=1)))
+        return result
+
+    def _lines_modal(self):
+        """Sheet "Laporan Modal": saldo awal, mutasi tiap kategori modal, laba periode, saldo akhir."""
+        data = self._mutations()
+        opening = {f: -sum(b for a, b in data[f][2].items() if a.internal_group in ('equity',) + PL_GROUPS)
+                   for f in data}
+        rows = [(cat.display_name, {f: data[f][0].get(cat, 0.0) for f in data})
+                for cat in self.env['l10n_id_layes.report.category'].search([('section', '=', 'modal')])]
+        rows.append(('Laba (Rugi) Periode Berjalan', {f: data[f][1] for f in data}))
+        lines = [{'name': 'Saldo Awal Periode', 'style': 'total', 'values': opening},
+                 {'name': 'PENAMBAHAN (PENGURANGAN)', 'style': 'header', 'values': {}}]
+        closing = dict(opening)
+        for name, values in rows:
+            lines.append({'name': name, 'style': 'category', 'values': values})
+            for f in closing:
+                closing[f] += values[f]
+        lines.append({'name': 'Saldo Akhir Periode', 'style': 'total', 'values': closing})
         return lines
+
+    def _lines_arus_kas(self):
+        """Sheet "Laporan Arus Kas", metode tidak langsung: kenaikan aset non-kas mengurangi kas, kenaikan
+        kewajiban/modal menambah kas. Saldo akhir = saldo kategori Kas + Bank."""
+        data = self._mutations()
+        categories = self.env['l10n_id_layes.report.category'].search(
+            [('section', 'in', ('aktiva_lancar', 'aktiva_tidak_lancar', 'kewajiban_lancar',
+                                'kewajiban_tidak_lancar', 'modal'))])
+        keys = _category_keys(categories)
+
+        def activity(cat):
+            if keys[cat] in CASH_CATEGORIES:
+                return 'kas'
+            if keys[cat] == 'cat_2_3_akumulasi_penyusutan' or (
+                    cat.section in ('aktiva_lancar', 'kewajiban_lancar') and keys[cat] not in FINANCING_CATEGORIES):
+                return 'operasi'
+            return 'investasi' if cat.section == 'aktiva_tidak_lancar' else 'pendanaan'
+
+        lines, net = [], {f: 0.0 for f in data}
+        for key, title in (('operasi', 'Kegiatan Operasi'), ('investasi', 'Kegiatan Investasi'),
+                           ('pendanaan', 'Kegiatan Pendanaan')):
+            lines.append({'name': 'ARUS KAS DARI ' + title.upper(), 'style': 'header', 'values': {}})
+            rows = [('Laba (Rugi) Bersih', {f: data[f][1] for f in data})] if key == 'operasi' else []
+            rows += [(cat.display_name, {f: data[f][0].get(cat, 0.0) for f in data})
+                     for cat in categories if activity(cat) == key]
+            subtotal = {f: sum(values[f] for _n, values in rows) for f in data}
+            lines += [{'name': name, 'style': 'category', 'values': values} for name, values in rows
+                      if name == 'Laba (Rugi) Bersih' or any(round(v) for v in values.values())]
+            lines.append({'name': 'Kas Bersih dari ' + title, 'style': 'total', 'values': subtotal})
+            for f in net:
+                net[f] += subtotal[f]
+        cash = categories.filtered(lambda c: activity(c) == 'kas')
+        opening = {f: sum(b for a, b in data[f][2].items() if a.l10n_id_report_category_id in cash) for f in data}
+        return lines + [
+            {'name': 'KENAIKAN (PENURUNAN) KAS', 'style': 'total', 'values': net},
+            {'name': 'Saldo Kas Awal Periode', 'style': 'category', 'values': opening},
+            {'name': 'SALDO KAS AKHIR PERIODE', 'style': 'total', 'values': {f: opening[f] + net[f] for f in data}},
+        ]
+
+    def _lines_rasio(self):
+        """Sheet "Ratio": total Neraca (akhir kolom) dan Laba Rugi (selama kolom)."""
+        cols = self._get_columns()
+        bs = self._compute_layout('neraca')[1]
+        pl = self._compute_layout('laba_rugi')[1]
+        keys = _category_keys(self.env['l10n_id_layes.report.category'].search([]))
+
+        def cat_sum(names, f):
+            return sum(v[f] for c, v in bs.items() if not isinstance(c, str) and keys[c] in names)
+
+        days = {f: (end - start).days + 1 for f, _l, start, end in cols}
+        cash = lambda f: cat_sum(CASH_CATEGORIES, f)
+        receivable = lambda f: cat_sum(RECEIVABLE_CATEGORIES, f)
+        inventory = lambda f: cat_sum({'cat_1_4_persediaan'}, f)
+        current_debt = lambda f: bs['kewajiban_lancar'][f]
+        debt = lambda f: bs['kewajiban_lancar'][f] + bs['kewajiban_tidak_lancar'][f]
+        revenue = lambda f: pl['pendapatan'][f]
+        rows = [
+            ('RASIO LIKUIDITAS', None),
+            ('Current Ratio (x)', lambda f: _div(bs['aktiva_lancar'][f], current_debt(f))),
+            ('Cash Ratio (x)', lambda f: _div(cash(f), current_debt(f))),
+            ('Quick Ratio (x)', lambda f: _div(
+                cash(f) + receivable(f) + cat_sum({'cat_1_3_investasi_sementara'}, f), current_debt(f))),
+            ('Modal Kerja / Total Aset (x)',
+             lambda f: _div(bs['aktiva_lancar'][f] - current_debt(f), bs['total_aset'][f])),
+            ('RASIO LEVERAGE', None),
+            ('Debt to Equity Ratio (x)', lambda f: _div(debt(f), bs['modal'][f])),
+            ('Debt to Total Assets (x)', lambda f: _div(debt(f), bs['total_aset'][f])),
+            ('RASIO AKTIVITAS', None),
+            ('Perputaran Total Aset (x)', lambda f: _div(revenue(f), bs['total_aset'][f])),
+            ('Perputaran Piutang (x)', lambda f: _div(revenue(f), receivable(f))),
+            ('Periode Penagihan Piutang (hari)', lambda f: _div(receivable(f) * days[f], revenue(f))),
+            ('Perputaran Persediaan (x)', lambda f: _div(pl['hpp'][f], inventory(f))),
+            ('Umur Persediaan (hari)', lambda f: _div(inventory(f) * days[f], pl['hpp'][f])),
+            ('RASIO PROFITABILITAS', None),
+            ('Gross Profit Margin (%)', lambda f: 100 * _div(pl['laba_kotor'][f], revenue(f))),
+            ('Operating Income Ratio (%)', lambda f: 100 * _div(pl['laba_operasi'][f], revenue(f))),
+            ('Operating Ratio (%)', lambda f: 100 * _div(pl['hpp'][f] + pl['biaya_operasional'][f], revenue(f))),
+            ('Net Profit Margin (%)', lambda f: 100 * _div(pl['laba_bersih'][f], revenue(f))),
+        ]
+        return [{'name': name, 'style': 'header', 'values': {}} if fn is None else
+                {'name': name, 'style': 'ratio', 'values': {f: fn(f) for f, *_ in cols}}
+                for name, fn in rows]
 
     # ------------------------------------------------------------------
     # Aksi
     # ------------------------------------------------------------------
     def _title(self):
-        return 'Neraca' if self.report_type == 'neraca' else 'Laba Rugi'
+        return dict(REPORT_TYPES)[self.report_type]
 
     def action_view_screen(self):
         self.ensure_one()
@@ -163,7 +305,8 @@ class FinancialReportWizard(models.TransientModel):
         Line.search([('wizard_id', '=', self.id)]).unlink()
         Line.create([
             {'wizard_id': self.id, 'sequence': seq, 'name': line['name'], 'style': line['style'],
-             'account_id': line.get('account', self.env['account.account']).id, **line['values']}
+             'account_id': line.get('account', self.env['account.account']).id, **line['values'],
+             **({'currency_id': False} if line['style'] == 'ratio' else {})}
             for seq, line in enumerate(self._compute_report_lines(), 1)
         ])
         return {
@@ -187,6 +330,7 @@ class FinancialReportWizard(models.TransientModel):
         bold = workbook.add_format({'bold': True})
         money = workbook.add_format({'num_format': '#,##0;(#,##0)'})
         money_bold = workbook.add_format({'num_format': '#,##0;(#,##0)', 'bold': True})
+        ratio = workbook.add_format({'num_format': '#,##0.00'})
 
         sheet.write(0, 0, self.env.company.name, bold)
         sheet.write(1, 0, self._title().upper(), bold)
@@ -196,13 +340,14 @@ class FinancialReportWizard(models.TransientModel):
         for c, (_f, label, *_d) in enumerate(cols, 1):
             sheet.write(4, c, label, bold)
 
-        indent = {'header': '', 'category': '  ', 'detail': '      ', 'total': ''}
+        indent = {'header': '', 'category': '  ', 'detail': '      ', 'total': '', 'ratio': '  '}
         for row, line in enumerate(self._compute_report_lines(), 5):
             strong = line['style'] in ('header', 'total')
             sheet.write(row, 0, indent[line['style']] + line['name'], bold if strong else None)
             for c, (f, *_r) in enumerate(cols, 1):
                 if f in line['values']:
-                    sheet.write(row, c, line['values'][f], money_bold if strong else money)
+                    fmt = ratio if line['style'] == 'ratio' else money_bold if strong else money
+                    sheet.write(row, c, line['values'][f], fmt)
         workbook.close()
 
         attachment = self.env['ir.attachment'].create({
@@ -230,7 +375,8 @@ class FinancialReportLine(models.TransientModel):
     sequence = fields.Integer()
     name = fields.Char(string='Keterangan')
     style = fields.Selection(
-        [('header', 'Judul'), ('category', 'Kategori'), ('detail', 'Akun'), ('total', 'Total')])
+        [('header', 'Judul'), ('category', 'Kategori'), ('detail', 'Akun'), ('total', 'Total'),
+         ('ratio', 'Rasio')])
     account_id = fields.Many2one(comodel_name='account.account', string='Akun')
     currency_id = fields.Many2one(
         comodel_name='res.currency',

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_asset_list" model="ir.ui.view">
+        <field name="name">l10n_id_layes.asset.list</field>
+        <field name="model">l10n_id_layes.asset</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state in ('closed', 'disposed')" decoration-info="state == 'draft'">
+                <field name="name"/>
+                <field name="acquisition_date"/>
+                <field name="account_asset_id" optional="show"/>
+                <field name="method" optional="show"/>
+                <field name="useful_life" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="value" sum="Total"/>
+                <field name="accumulated" sum="Total"/>
+                <field name="book_value" sum="Total"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_asset_form" model="ir.ui.view">
+        <field name="name">l10n_id_layes.asset.form</field>
+        <field name="model">l10n_id_layes.asset</field>
+        <field name="arch" type="xml">
+            <form string="Aset Tetap">
+                <header>
+                    <button name="action_confirm" type="object" string="Konfirmasi" class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_draft" type="object" string="Kembali ke Draft"
+                            invisible="state != 'running'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,running,closed"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="mis. 1 Unit Mobil Box" readonly="state != 'draft'"/></h1>
+                    </div>
+                    <group>
+                        <group string="Perolehan">
+                            <field name="acquisition_date" readonly="state != 'draft'"/>
+                            <field name="depreciation_start_date" readonly="state != 'draft'"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="value" readonly="state != 'draft'"/>
+                            <field name="salvage_value" readonly="state != 'draft'"/>
+                            <field name="opening_accumulated" readonly="state != 'draft'"/>
+                        </group>
+                        <group string="Penyusutan">
+                            <field name="method" readonly="state != 'draft'"/>
+                            <field name="useful_life" readonly="state != 'draft'"/>
+                            <field name="accumulated"/>
+                            <field name="book_value"/>
+                            <field name="analytic_distribution" widget="analytic_distribution"
+                                   string="Cost Center" readonly="state != 'draft'"/>
+                        </group>
+                        <group string="Akun">
+                            <field name="account_asset_id" readonly="state != 'draft'"/>
+                            <field name="account_depreciation_id" readonly="state != 'draft'"/>
+                            <field name="account_expense_id" readonly="state != 'draft'"/>
+                            <field name="journal_id" readonly="state != 'draft'"/>
+                            <field name="company_id" groups="base.group_multi_company"
+                                   readonly="state != 'draft'"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Jadwal Penyusutan">
+                            <field name="line_ids" readonly="1">
+                                <list>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="date"/>
+                                    <field name="amount" sum="Total"/>
+                                    <field name="move_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Pelepasan / Penjualan" invisible="state == 'draft'">
+                            <group>
+                                <group>
+                                    <field name="disposal_date" readonly="state == 'disposed'"/>
+                                    <field name="account_disposal_id" readonly="state == 'disposed'"/>
+                                    <field name="disposal_move_id" invisible="not disposal_move_id"/>
+                                </group>
+                                <div class="text-muted">
+                                    Jurnal: Dr Akumulasi Penyusutan, Dr Laba/Rugi Pelepasan (nilai buku),
+                                    Cr Aset. Jika aset dijual, buat invoice dengan akun Laba/Rugi Pelepasan
+                                    yang sama sehingga saldonya menjadi laba/rugi penjualan.
+                                </div>
+                            </group>
+                            <button name="action_dispose" type="object" string="Lepas / Jual Aset"
+                                    class="btn-primary" invisible="state not in ('running', 'closed')"
+                                    confirm="Posting jurnal pelepasan? Penyusutan setelah tanggal pelepasan dibatalkan."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_asset_search" model="ir.ui.view">
+        <field name="name">l10n_id_layes.asset.search</field>
+        <field name="model">l10n_id_layes.asset</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="account_asset_id"/>
+                <filter name="active_assets" string="Masih Dimiliki" domain="[('state', 'in', ('running', 'closed'))]"/>
+                <filter name="draft" string="Draft" domain="[('state', '=', 'draft')]"/>
+                <filter name="disposed" string="Dilepas" domain="[('state', '=', 'disposed')]"/>
+                <group>
+                    <filter name="group_account" string="Akun Aset" context="{'group_by': 'account_asset_id'}"/>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_asset" model="ir.actions.act_window">
+        <field name="name">Aset Tetap</field>
+        <field name="res_model">l10n_id_layes.asset</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_active_assets': 1}</field>
+    </record>
+
+    <menuitem id="menu_asset" name="Aset Tetap" parent="account.menu_finance_entries"
+              action="action_asset" sequence="60" groups="account.group_account_readonly"/>
+
+    <!-- FA Jurnal: posting penyusutan yang jatuh tempo (akhir bulan) -->
+    <record id="ir_cron_asset_depreciation" model="ir.cron">
+        <field name="name">Aset Tetap: posting penyusutan</field>
+        <field name="model_id" ref="model_l10n_id_layes_asset"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_post_depreciation()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+    </record>
+</odoo>

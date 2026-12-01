@@ -119,7 +119,7 @@
                                         t-out="line['name']"/>
                                     <td t-foreach="cols" t-as="col" class="text-end">
                                         <t t-if="col[0] in line['values']"
-                                           t-out="'{:,.0f}'.format(line['values'][col[0]])"/>
+                                           t-out="('{:,.2f}' if line['style'] == 'ratio' else '{:,.0f}').format(line['values'][col[0]])"/>
                                     </td>
                                 </tr>
                             </tbody>

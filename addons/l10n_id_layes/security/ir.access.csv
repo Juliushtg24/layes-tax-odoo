@@ -5,3 +5,7 @@ access_gl_wizard,access.gl.wizard,l10n_id_layes.gl.wizard,account.group_account_
 access_gl_line,access.gl.line,l10n_id_layes.gl.line,account.group_account_readonly,crud,
 access_financial_report_wizard,access.financial.report.wizard,l10n_id_layes.financial.report.wizard,account.group_account_readonly,crud,
 access_financial_report_line,access.financial.report.line,l10n_id_layes.financial.report.line,account.group_account_readonly,crud,
+access_asset_read,access.asset.read,l10n_id_layes.asset,account.group_account_readonly,r,
+access_asset_user,access.asset.user,l10n_id_layes.asset,account.group_account_user,crud,
+access_asset_line_read,access.asset.line.read,l10n_id_layes.asset.line,account.group_account_readonly,r,
+access_asset_line_user,access.asset.line.user,l10n_id_layes.asset.line,account.group_account_user,crud,

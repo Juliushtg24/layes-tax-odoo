@@ -81,4 +81,18 @@
               action="action_pivot_payable_aging" sequence="26" groups="account.group_account_readonly"/>
     <menuitem id="menu_pivot_ppn" name="Rekap PPN" parent="account.menu_finance_reports"
               action="action_pivot_ppn" sequence="27" groups="account.group_account_readonly"/>
+
+    <!-- Sheet B1 "Laporan Laba Rugi Per Cost Center": item analitik per akun x cost center
+         (cost center = akun analitik di rencana analitik bawaan). Pendapatan positif, biaya negatif. -->
+    <record id="action_pivot_pl_cost_center" model="ir.actions.act_window">
+        <field name="name">Laba Rugi per Cost Center</field>
+        <field name="res_model">account.analytic.line</field>
+        <field name="view_mode">pivot,list</field>
+        <field name="domain">[('general_account_id.internal_group', 'in', ('income', 'expense'))]</field>
+        <field name="context">{'pivot_row_groupby': ['general_account_id'], 'pivot_column_groupby': ['account_id'],
+            'pivot_measures': ['amount']}</field>
+    </record>
+
+    <menuitem id="menu_pivot_pl_cost_center" name="Laba Rugi per Cost Center" parent="account.menu_finance_reports"
+              action="action_pivot_pl_cost_center" sequence="28" groups="account.group_account_readonly"/>
 </odoo>

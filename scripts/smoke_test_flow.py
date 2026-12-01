@@ -64,8 +64,10 @@ check('jurnal pembelian = aturan Excel', by_account(bill), {
 payment = env['account.payment.register'].with_context(active_model='account.move', active_ids=inv.ids).create({
     'journal_id': journal('MDR1').id, 'payment_date': date(2026, 3, 20),
 })._create_payments()
-assert inv.payment_state in ('paid', 'in_payment'), inv.payment_state
+assert inv.payment_state == 'paid', inv.payment_state
 pay_move = payment.move_id
+check('pelunasan langsung ke Bank Mandiri (seperti Kas Masuk Excel)', by_account(pay_move),
+      {'10515-00': 2_071_000, '11000-00': -2_071_000})
 Report = env['ir.actions.report']
 html = Report._render_qweb_html('l10n_id_layes.action_report_cash_voucher', pay_move.ids)[0].decode()
 assert 'CBRV' in html and '2,071,000' in html, 'voucher penerimaan salah'
@@ -109,7 +111,8 @@ print('OK PDF / Excel / layar neraca')
 
 # 6. Rekap PPN (pivot): keluaran -209.000, masukan +550.000.
 ppn_action = env.ref('l10n_id_layes.action_pivot_ppn')
-groups = env['account.move.line']._read_group(eval(ppn_action.domain), ['tax_line_id'], ['balance:sum'])
+groups = env['account.move.line']._read_group(
+    eval(ppn_action.domain) + [('move_id', 'in', (inv | bill).ids)], ['tax_line_id'], ['balance:sum'])
 check('rekap PPN', sorted(round(b) for _t, b in groups), [-209_000, 550_000])
 
 env.cr.rollback()

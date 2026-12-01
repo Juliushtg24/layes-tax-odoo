@@ -48,6 +48,46 @@ class AccountChartTemplate(models.AbstractModel):
             },
         }
 
+    def _post_load_data(self, template_code, company, template_data):
+        super()._post_load_data(template_code, company, template_data)
+        if template_code != 'id_layes':
+            return
+        account = lambda code: self.ref('id_layes_' + code)
+        # Persediaan seperti Excel: masuk Inventory saat beli, HPP saat jual, biaya rata-rata.
+        # Ditulis di sini (bukan di bagian res.company) karena reload template tidak memperbarui res.company.
+        company.write({
+            'inventory_valuation': 'real_time',
+            'cost_method': 'average',
+            'account_stock_valuation_id': account('12500_00').id,
+        })
+        # Akun HPP & pendapatan per kategori (akun biaya kategori = akun HPP saat barang dijual)
+        self.env.ref('product.product_category_goods').with_company(company).write({
+            'property_account_income_categ_id': account('40010_00').id,
+            'property_account_expense_categ_id': account('50100_00').id,
+        })
+        self.env.ref('product.product_category_services').with_company(company).write({
+            'property_account_income_categ_id': account('45100_00').id,
+        })
+        # Lokasi virtual: penyesuaian & scrap -> Inventory Adjustment; produksi -> Factory Overhead
+        # (overhead/"extra cost" MO dikreditkan ke Factory Overhead, seperti AssemblyEntry di Excel)
+        Location = self.env['stock.location']
+        for loc in Location.search([('company_id', '=', company.id), ('usage', 'in', ('inventory', 'production'))]):
+            if not loc.valuation_account_id:
+                loc.valuation_account_id = account('50500_00' if loc.usage == 'production' else '50200_00')
+        # Sample/Extra Excel: barang keluar via Scrap ke lokasi ini -> Dr Sample.
+        # Saldo Awal Persediaan (SA_Persediaan Excel): Receipt dari lokasi ini -> Dr Inventory / Cr ekuitas,
+        # bukan stock opname (yang mengkredit Inventory Adjustment, akun laba rugi).
+        for name, code in (('Sample', '62020_00'), ('Saldo Awal Persediaan', '35100_00')):
+            if not Location.search_count([('company_id', '=', company.id), ('name', '=', name), ('usage', '=', 'inventory')]):
+                Location.create({'name': name, 'usage': 'inventory', 'company_id': company.id,
+                                 'valuation_account_id': account(code).id})
+        # Pembayaran langsung ke akun kas/bank seperti Kas Masuk/Keluar Excel. Community tidak punya
+        # rekonsiliasi bank, jadi saldo di akun Outstanding tidak akan pernah berpindah ke akun bank.
+        for journal in self.env['account.journal'].search([('company_id', '=', company.id),
+                                                           ('type', 'in', ('bank', 'cash'))]):
+            (journal.inbound_payment_method_line_ids | journal.outbound_payment_method_line_ids).payment_account_id = \
+                journal.default_account_id
+
     @template('id_layes', 'account.journal')
     def _get_id_layes_account_journal(self):
         # Satu jurnal per akun kas/bank di COA Excel, agar Odoo tidak membuat akun bank sendiri.

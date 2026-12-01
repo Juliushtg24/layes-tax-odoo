@@ -158,7 +158,8 @@ class GeneralLedgerLine(models.TransientModel):
     )
     debit = fields.Monetary(string='Debit')
     credit = fields.Monetary(string='Kredit')
-    balance = fields.Monetary(string='Saldo')
+    # Running balance: summing it in group rows is meaningless (0 + 222.000 + 0 showed as 222.000)
+    balance = fields.Monetary(string='Saldo', aggregator=None)
 
     def action_open_move(self):
         self.ensure_one()

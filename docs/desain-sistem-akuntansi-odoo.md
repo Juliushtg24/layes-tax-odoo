@@ -527,6 +527,39 @@ Dikerjakan dengan prinsip "perubahan terkecil yang lengkap". Bedanya dengan renc
 
 Yang dikode: COA Excel (112 akun, `data/template/account.account-id_layes.csv`) + 54 Kategori Laporan, pajak PPN 12% / PPh, Neraca & Laba Rugi per bulan berbasis kategori (menolak jalan bila ada akun bersaldo tanpa kategori), cetak voucher & kwitansi, dependensi `l10n_id_efaktur_coretax`. Ekspor e-Faktur CSV, field Kode Transaksi/Nomor Faktur kustom, dan definisi `account.report` dihapus. Diuji oleh `scripts/smoke_test_flow.py`.
 
+### Status Fase 2 (1 Desember 2026)
+
+Hasil spike: Odoo 20 punya dua mode valuasi, *Periodic (at closing)* dan *Perpetual (at invoicing)*; `stock.valuation.layer` dan `stock.scrap` sudah tidak ada. Dipilih **Perpetual + AVCO** karena sama dengan aturan posting Excel. Seluruh Fase 2 berupa konfigurasi di template (`_post_load_data`), tanpa model baru:
+
+| Excel | Odoo 20 |
+|---|---|
+| Pembelian → Dr Inventory | Tagihan barang stok langsung ke `12500-00` |
+| Penjualan → Dr HPP / Cr Inventory (std cost, dikoreksi "Jurnal COGS") | HPP diposting saat invoice dengan biaya rata-rata (AVCO); kategori *Goods*: biaya = `50100-00`. Cost center ikut ke baris HPP. "Jurnal COGS" tidak diperlukan lagi |
+| Adjustment → Inventory Adjustment | Lokasi *Inventory adjustment* berakun `50200-00` |
+| Sample / Extra → Sample | Scrap ke lokasi **Sample** berakun `62020-00` |
+| Transfer AG | Transfer antar gudang (satu gudang per cost center); tanpa jurnal |
+| Assembly + overhead → Factory Overhead | MRP + BoM; *Extra cost* per unit di Manufacturing Order dikreditkan ke `50500-00` (akun lokasi *Production*) |
+| Kartu Stok | Laporan bawaan Inventory: Stock, Moves History, Moves Analysis, Valuation |
+| SA_Persediaan (saldo awal stok) | *Receipt* dari lokasi **Saldo Awal Persediaan** (akun `35100-00`) → Dr Inventory / Cr ekuitas. Jangan pakai stock opname (mengkredit akun laba rugi) atau lokasi transit (nilainya 0) |
+| Kas Masuk / Kas Keluar | *Register Payment* & pembayaran memposting **langsung ke akun kas/bank** jurnalnya. Community tidak punya rekonsiliasi bank, jadi akun Outstanding tidak dipakai |
+
+Diuji oleh `scripts/smoke_test_fase2.py` (termasuk saldo `12500-00` = nilai persediaan). DB yang sudah memakai COA ini diperbarui dengan `-u l10n_id_layes` lalu `scripts/reload_chart.py`.
+
+### Status Fase 3 (1 Desember 2026)
+
+Tetap di `l10n_id_layes` (bukan modul `layes_fixed_asset` terpisah):
+
+| Excel | Odoo 20 |
+|---|---|
+| FA Register | *Accounting → Aset Tetap* (`l10n_id_layes.asset`): Garis Lurus `(harga − residu) / masa / 12`; Saldo Menurun `2 / masa × nilai buku awal tahun / 12`, sisa nilai buku di bulan terakhir. Akun akumulasi & biaya terisi otomatis dari akun aset (15200/15300/15400/15000). Cost center ikut ke biaya penyusutan |
+| Akumulasi Penyusutan Awal (kolom K) | Field yang sama; bulan-bulan yang tercakup tidak diposting ulang (migrasi) |
+| FA Jurnal | Cron harian memposting penyusutan yang jatuh tempo (akhir bulan): Dr biaya / Cr akumulasi. Konfirmasi aset langsung menyusulkan bulan yang sudah lewat |
+| (tidak ada di Excel) | Pelepasan/penjualan: Dr Akumulasi, Dr `75025-00` (nilai buku), Cr Aset. Hasil jual diinvoice ke `75025-00` |
+| Laporan Modal, Laporan Arus Kas, Ratio | Jenis laporan baru di wizard *Laporan Keuangan* (kolom bulanan, total tahun, tahun lalu; layar/PDF/Excel). Arus kas metode tidak langsung dari mutasi Kategori Laporan; saldo akhir = Kas + Bank di Neraca |
+| B1 Laba Rugi per Cost Center | Pivot Item Analitik: akun × cost center (rencana analitik bawaan) |
+
+Belum: dashboard B2–B11 (pakai pivot/grafik bawaan), tombol "Buat Aset" dari tagihan, kelompok harta fiskal (masuk Fase 4 bersama koreksi fiskal). Diuji oleh `scripts/smoke_test_fase3.py`.
+
 ### Strategi pengujian
 
 1. **Kunci jawaban dari Excel**: impor transaksi data contoh Excel ke Odoo, lalu bandingkan Neraca Saldo per akun per bulan dengan sheet Trial Balance Excel. Selisih harus 0, kecuali selisih yang memang disengaja (HPP AVCO vs standard cost sebelum koreksi), yang didokumentasikan.

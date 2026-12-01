@@ -65,14 +65,14 @@
     </record>
 
     <record id="action_financial_report_wizard" model="ir.actions.act_window">
-        <field name="name">Neraca &amp; Laba Rugi</field>
+        <field name="name">Laporan Keuangan</field>
         <field name="res_model">l10n_id_layes.financial.report.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
     </record>
 
     <menuitem id="menu_financial_report_wizard"
-              name="Neraca &amp; Laba Rugi"
+              name="Laporan Keuangan"
               parent="account.menu_finance_reports"
               action="action_financial_report_wizard"
               sequence="21"
