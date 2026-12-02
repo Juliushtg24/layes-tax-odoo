@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: odoo
-      POSTGRES_PASSWORD: odoo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odoo}   # produksi: isi di .env (hanya berlaku saat volume dibuat)
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - db-data-20:/var/lib/postgresql/data/pgdata
@@ -23,7 +23,7 @@ services:
     environment:
       HOST: db
       USER: odoo
-      PASSWORD: odoo
+      PASSWORD: ${POSTGRES_PASSWORD:-odoo}
       # Asisten AI (baca bukti lapor, draf pengingat). Isi di .env (lihat .env.example); Anthropic didahulukan bila
       # keduanya diisi, keduanya kosong = fitur AI mati.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
