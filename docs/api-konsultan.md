@@ -58,6 +58,7 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `GET {c}/payroll` | `year` | PPh 21 per karyawan dari slip terposting + perhitungan 1721-A1 (bruto, biaya jabatan, iuran pensiun, neto, PTKP, PKP, PPh Pasal 17 setahun, sudah dipotong, selisih). Butuh akses slip gaji (403); modul payroll tidak terpasang → 400. NIK hanya untuk grup HR |
 | `GET {c}/payroll/export` | `year` | Excel rekap 1721-A1 |
 | `GET {c}/documents` | `state` (draft/posted/all), `type` (out_invoice,in_invoice,...), `q`, `date_from`, `date_to`, `limit` (≤ 200), `offset` | Daftar dokumen terbaru dulu + `counts` draft/posted + `url` ke web client Odoo |
+| `POST {c}/documents/{id}/post` · `POST {c}/documents/{id}/draft` | body `{}` | Posting draft / kembalikan ke draft (Bookkeeper, tanpa sudo: tanggal kunci & field wajib Odoo → 422). Dokumen yang sudah ada pembayarannya tidak bisa dikembalikan ke draft dari sini (422). Respons = satu baris dokumen |
 
 ### Status kewajiban (`obligations[].status`)
 

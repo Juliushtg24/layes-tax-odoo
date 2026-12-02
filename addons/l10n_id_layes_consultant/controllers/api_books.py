@@ -5,12 +5,13 @@ import math
 from collections import defaultdict
 from datetime import date
 
-from werkzeug.exceptions import BadRequest, Forbidden
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
 from odoo import http
+from odoo.exceptions import UserError
 from odoo.http import request
 
-from .api import API, CLIENT, _arg, _client, _date, _int, _ref, _today
+from .api import API, CLIENT, _arg, _client, _date, _int, _ref, _require_json, _today
 from .xlsx import xlsx_response
 
 # Kelompok umur (hari lewat jatuh tempo): (kunci, label, batas atas inklusif; None = tak terbatas)
@@ -182,6 +183,18 @@ def _aging_kind():
     return kind
 
 
+def _document(m):
+    return {
+        'id': m.id, 'name': m.name if m.name and m.name != '/' else 'Draft', 'date': m.date,
+        'move_type': m.move_type, 'type_label': MOVE_TYPES.get(m.move_type, m.move_type),
+        'journal': m.journal_id.name, 'partner': m.partner_id.name or '', 'ref': m.ref or '',
+        'state': m.state, 'payment_state': m.payment_state if m.is_invoice(include_receipts=True) else None,
+        'due_date': m.invoice_date_due or None, 'amount': m.amount_total,
+        'residual': m.amount_residual if m.is_invoice(include_receipts=True) else None,
+        'url': f'/odoo/account.move/{m.id}',
+    }
+
+
 class ConsultantBooksApi(http.Controller):
 
     # -- Umur piutang & hutang ---------------------------------------------
@@ -310,7 +323,7 @@ class ConsultantBooksApi(http.Controller):
     @http.route(CLIENT + '/documents', type='json2', auth='user', methods=['GET'], readonly=True)
     def documents(self, client_id):
         """Dokumen akuntansi ?state=draft|posted|all&type=out_invoice,in_invoice,...&q=&date_from=&date_to=
-        &limit=&offset=, terbaru dulu. Baca saja: posting & pengeditan tetap di Odoo (url)."""
+        &limit=&offset=, terbaru dulu. Posting/draft lewat document_action; pengeditan isi tetap di Odoo (url)."""
         env, company = _client(client_id)
         state = _arg('state', 'all')
         if state not in ('draft', 'posted', 'all'):
@@ -338,13 +351,30 @@ class ConsultantBooksApi(http.Controller):
         return {
             'total': Move.search_count(domain), 'limit': limit, 'offset': offset,
             'counts': {'draft': counts.get('draft', 0), 'posted': counts.get('posted', 0)},
-            'documents': [{
-                'id': m.id, 'name': m.name if m.name and m.name != '/' else 'Draft', 'date': m.date,
-                'move_type': m.move_type, 'type_label': MOVE_TYPES.get(m.move_type, m.move_type),
-                'journal': m.journal_id.name, 'partner': m.partner_id.name or '', 'ref': m.ref or '',
-                'state': m.state, 'payment_state': m.payment_state if m.is_invoice(include_receipts=True) else None,
-                'due_date': m.invoice_date_due or None, 'amount': m.amount_total,
-                'residual': m.amount_residual if m.is_invoice(include_receipts=True) else None,
-                'url': f'/odoo/account.move/{m.id}',
-            } for m in moves],
+            'documents': [_document(m) for m in moves],
         }
+
+    @http.route(CLIENT + '/documents/<int:move_id>/<any(post,draft):action>', type='json2', auth='user', methods=['POST'])
+    def document_action(self, client_id, move_id, action, **body):
+        """POST .../post (posting draft) atau .../draft (kembalikan ke draft). Dengan hak user sendiri, tanpa sudo:
+        cek Odoo (tanggal kunci, field wajib, entri terkunci hash, hak grup) tetap berlaku -> 422/403."""
+        _require_json()
+        env, company = _client(client_id)
+        if not env.user.has_group('account.group_account_user'):
+            raise Forbidden('Posting dokumen hanya untuk grup Bookkeeper (Show Full Accounting Features) di Odoo.')
+        move = env['account.move'].search([('id', '=', move_id), ('company_id', '=', company.id)])
+        if not move:
+            raise NotFound('Dokumen tidak ditemukan')
+        if action == 'post':
+            if move.state != 'draft':
+                raise UserError('Hanya dokumen draft yang bisa diposting.')
+            move.action_post()
+        else:
+            if move.state != 'posted':
+                raise UserError('Hanya dokumen terposting yang bisa dikembalikan ke draft.')
+            # button_draft Odoo melepas rekonsiliasi pembayaran diam-diam; untuk itu staf harus sadar dan pakai Odoo
+            if move.is_invoice(include_receipts=True) and move.payment_state in ('paid', 'in_payment', 'partial'):
+                raise UserError('Dokumen ini sudah ada pembayarannya. Kembalikan ke draft di Odoo bila memang perlu '
+                                '(pembayaran akan dilepas dari dokumen).')
+            move.button_draft()
+        return _document(move)

@@ -161,3 +161,28 @@ class TestConsultantApi(HttpCase):
         self.assertEqual(self.send('PATCH', f'/notes/{note["id"]}', {'body': 'diubah'}).status_code, 403)
         pinned = self.send('PATCH', f'/notes/{note["id"]}', {'pinned': True})
         self.assertTrue(pinned.json()['pinned'])  # semat boleh siapa saja yang bisa menulis
+
+    def test_document_post_and_reset(self):
+        Move = self.env['account.move'].with_company(self.company)
+        partner = self.env['res.partner'].create({'name': 'Mitra Uji Posting'})
+
+        def invoice():
+            return Move.create({
+                'move_type': 'out_invoice', 'partner_id': partner.id, 'invoice_date': date(2025, 6, 10),
+                'invoice_line_ids': [Command.create({'name': 'Jasa', 'quantity': 1, 'price_unit': 500, 'tax_ids': []})]})
+
+        inv = invoice()
+        posted = self.send('POST', f'/documents/{inv.id}/post', {})
+        self.assertEqual(posted.status_code, 200, posted.text)
+        self.assertEqual(posted.json()['state'], 'posted')
+        self.assertEqual(self.send('POST', f'/documents/{inv.id}/post', {}).status_code, 422)
+        reset = self.send('POST', f'/documents/{inv.id}/draft', {})
+        self.assertEqual(reset.json()['state'], 'draft')
+
+        paid = invoice()
+        paid.action_post()
+        self.env['account.payment.register'].with_context(active_model='account.move', active_ids=paid.ids).create(
+            {'amount': 100, 'payment_date': date(2025, 6, 20)})._create_payments()
+        self.assertEqual(self.send('POST', f'/documents/{paid.id}/draft', {}).status_code, 422)  # pembayaran tak dilepas
+        self.assertEqual(paid.state, 'posted')
+        self.assertEqual(self.send('POST', '/documents/999999999/post', {}).status_code, 404)
