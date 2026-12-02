@@ -26,12 +26,36 @@ class TestConsultantLogic(TransactionCase):
     def test_bucket_and_report_status(self):
         self.assertEqual([_bucket(d) for d in (-5, 0, 1, 30, 31, 90, 91)],
                          ['current', 'current', 'd30', 'd30', 'd60', 'd90', 'd90plus'])
-        end, due = date(2026, 10, 31), date(2026, 11, 20)
-        self.assertEqual(_report_status(True, end, due, date(2026, 12, 25)), 'dilapor')
-        self.assertEqual(_report_status(None, end, due, date(2026, 10, 15)), 'belum')  # masa belum berakhir
-        self.assertEqual(_report_status(None, end, due, date(2026, 11, 2)), 'belum')
-        self.assertEqual(_report_status(None, end, due, date(2026, 11, 13)), 'segera')
-        self.assertEqual(_report_status(None, end, due, date(2026, 11, 21)), 'terlambat')
+        start, end, due = date(2026, 10, 1), date(2026, 10, 31), date(2026, 11, 20)
+        self.assertEqual(_report_status(True, start, end, due, date(2026, 12, 25)), 'dilapor')
+        self.assertEqual(_report_status(None, start, end, due, date(2026, 10, 15)), 'belum')  # masa belum berakhir
+        self.assertEqual(_report_status(None, start, end, due, date(2026, 11, 2)), 'belum')
+        self.assertEqual(_report_status(None, start, end, due, date(2026, 11, 13)), 'segera')
+        self.assertEqual(_report_status(None, start, end, due, date(2026, 11, 21)), 'terlambat')
+        # Masa sebelum "dipantau sejak": bukan terlambat; masa itu sendiri dan sesudahnya tetap dihitung.
+        self.assertEqual(_report_status(None, start, end, due, date(2026, 12, 25), date(2026, 11, 1)), 'luar')
+        self.assertEqual(_report_status(None, start, end, due, date(2026, 12, 25), date(2026, 10, 1)), 'terlambat')
+        self.assertEqual(_report_status(True, start, end, due, date(2026, 12, 25), date(2026, 11, 1)), 'dilapor')
+
+    def test_ppn_outstanding_net_of_input(self):
+        """Sisa PPN = keluaran - masukan yang belum dikompensasikan, bukan saldo bruto akun PPN Keluaran."""
+        from ..controllers.api import PPN_INPUT_ACCOUNT, _obligations
+        accounts = {a.code: a for a in self.env['account.account'].search(
+            [('code', 'in', ['22103-00', PPN_INPUT_ACCOUNT, '10100-00'])])}
+        if len(accounts) < 3:
+            self.skipTest('Bagan akun Layes tidak terpasang di company uji')
+        # Masa dengan sisa PPN positif di data demo, supaya batas bawah 0 (max) tidak menutupi selisihnya.
+        start, end = date(2026, 11, 1), date(2026, 11, 30)
+        before = {o['code']: o for o in _obligations(self.env, self.company, start, end, {'ppn'})}.get('ppn')
+        move = self.env['account.move'].create({'move_type': 'entry', 'date': date(2026, 11, 15), 'line_ids': [
+            Command.create({'account_id': accounts['10100-00'].id, 'debit': 1000, 'credit': 0}),
+            Command.create({'account_id': accounts['22103-00'].id, 'debit': 0, 'credit': 1100}),
+            Command.create({'account_id': accounts[PPN_INPUT_ACCOUNT].id, 'debit': 100, 'credit': 0}),
+        ]})
+        move.action_post()
+        after = {o['code']: o for o in _obligations(self.env, self.company, start, end, {'ppn'})}['ppn']
+        # Keluaran 1.100 dikurangi masukan 100 yang belum dikompensasikan: sisa bertambah 1.000, bukan 1.100.
+        self.assertAlmostEqual(after['outstanding'] - (before['outstanding'] if before else 0.0), 1000.0)
 
     def test_aging_as_of_date(self):
         """Sisa per tanggal lampau mengabaikan pelunasan sesudahnya; umur dari jatuh tempo."""

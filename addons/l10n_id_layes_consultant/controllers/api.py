@@ -34,6 +34,8 @@ OBLIGATIONS = [
     ('pph23', 'PPh 23', '22101-00', 15, 20),
     ('pph4_2', 'PPh 4(2)', '22105-00', 15, 20),
 ]
+# PPN Masukan yang belum dikompensasikan ke PPN Keluaran mengurangi sisa PPN yang harus disetor.
+PPN_INPUT_ACCOUNT = '13604-00'
 # Libur nasional bertanggal tetap. Libur berpindah (Imlek, Idul Fitri, ...) dan cuti bersama dari SKB 3 Menteri diisi
 # tiap tahun di Odoo sebagai cuti global kalender kerja (Settings → Technical → Resource → Time Off / "Public Holidays").
 FIXED_HOLIDAYS = {(1, 1), (5, 1), (6, 1), (8, 17), (12, 25)}
@@ -171,15 +173,18 @@ def _ppn_months(env, company, date_from, date_to):
 def _obligations(env, company, start, end, codes=None, holidays=None):
     """Status setor kewajiban masa [start, end].
 
-    Terutang = kredit akun hutang pajak selama masa (PPN ditampilkan keluaran - masukan). Sisa = semua kredit s.d.
-    akhir masa - semua debit (setoran / kompensasi) s.d. hari ini; sisa <= 0 berarti masa ini dan sebelumnya lunas.
-    Tunggakan = bagian sisa yang berasal dari masa sebelumnya.
+    Terutang = kredit akun hutang pajak selama masa (PPN: keluaran - masukan). Sisa = semua kredit s.d. akhir masa -
+    semua debit (setoran / kompensasi) s.d. hari ini; sisa <= 0 berarti masa ini dan sebelumnya lunas. Untuk PPN, sisa
+    dikurangi PPN Masukan yang belum dikompensasikan (debit s.d. akhir masa - kredit s.d. hari ini), jadi sisa PPN =
+    kurang bayar, bukan saldo bruto akun keluaran. Tunggakan = bagian sisa yang berasal dari masa sebelumnya.
     """
     today = _today(env)
     if holidays is None:
         holidays = _holidays(env, company, start, end + relativedelta(months=2))
     specs = [o for o in OBLIGATIONS if not codes or o[0] in codes]
-    accounts = _accounts_by_code(env, [o[2] for o in specs])
+    with_ppn = any(o[0] == 'ppn' for o in specs)
+    accounts = _accounts_by_code(env, [o[2] for o in specs] + ([PPN_INPUT_ACCOUNT] if with_ppn else []))
+    ppn_input_account = accounts.pop(PPN_INPUT_ACCOUNT, None)
     filings = {f.obligation: f for f in env['l10n_id_layes.tax.filing'].search(
         [('company_id', '=', company.id), ('period', '=', start)])}
     ids = [a.id for a in accounts.values()]
@@ -191,7 +196,13 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
     in_period = total([('date', '>=', start), ('date', '<=', end)], 'credit:sum')
     credit_to_end = total([('date', '<=', end)], 'credit:sum')
     debit_to_today = total([('date', '<=', today)], 'debit:sum')
-    ppn = _ppn_months(env, company, start, end).get(start, [0.0, 0.0]) if any(o[0] == 'ppn' for o in specs) else None
+    ppn = _ppn_months(env, company, start, end).get(start, [0.0, 0.0]) if with_ppn else None
+    ppn_input_open = 0.0
+    if ppn_input_account:
+        input_lines = _posted(company, ('account_id', '=', ppn_input_account.id))
+        [(debit_to_end,)] = Line._read_group(input_lines + [('date', '<=', end)], [], ['debit:sum'])
+        [(credit_to_today,)] = Line._read_group(input_lines + [('date', '<=', today)], [], ['credit:sum'])
+        ppn_input_open = (debit_to_end or 0.0) - (credit_to_today or 0.0)
     cur = company.currency_id
 
     result = []
@@ -201,7 +212,10 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
             continue
         accrued = in_period.get(account, 0.0)
         outstanding = credit_to_end.get(account, 0.0) - debit_to_today.get(account, 0.0)
-        arrears = max(0.0, outstanding - accrued)
+        if code == 'ppn':
+            accrued = ppn[0] - ppn[1]
+            outstanding -= ppn_input_open
+        arrears = max(0.0, outstanding - max(accrued, 0.0))
         due = _deadline(end, pay_day, holidays)
         previous_due = _deadline(start - relativedelta(days=1), pay_day, holidays)
         if cur.compare_amounts(outstanding, 0.0) <= 0:
@@ -216,12 +230,12 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
         filing = filings.get(code)
         row = {
             'code': code, 'label': label, 'account_code': account_code,
-            'amount': ppn[0] - ppn[1] if code == 'ppn' else accrued,
+            'amount': accrued,
             'outstanding': max(0.0, outstanding), 'arrears': arrears,
             'pay_deadline': due, 'report_deadline': report_due,
             'days_left': (due - today).days, 'status': status,
             'report_days_left': (report_due - today).days,
-            'report_status': _report_status(filing, end, report_due, today),
+            'report_status': _report_status(filing, start, end, report_due, today, company.l10n_id_layes_filing_since),
             'filing': _filing(filing),
         }
         if code == 'ppn':
@@ -230,10 +244,13 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
     return result
 
 
-def _report_status(filing, period_end, report_due, today):
-    """Status lapor SPT Masa: dilapor / belum (masa belum berakhir atau tenggat jauh) / segera / terlambat."""
+def _report_status(filing, period_start, period_end, report_due, today, since=False):
+    """Status lapor SPT Masa: dilapor / belum (masa belum berakhir atau tenggat jauh) / segera / terlambat, atau
+    luar (masa sebelum "dipantau sejak" klien: lapornya tidak dicatat di aplikasi ini, jadi bukan terlambat)."""
     if filing:
         return 'dilapor'
+    if since and period_start < since:
+        return 'luar'
     if today <= period_end:
         return 'belum'
     if today > report_due:
@@ -275,6 +292,7 @@ def _client_card(env, company, start, end):
         'currency': company.currency_id.name,
         'lock_date': company.fiscalyear_lock_date,
         'tax_lock_date': company.tax_lock_date,
+        'filing_since': company.l10n_id_layes_filing_since,
         'draft_entries': Move.search_count([('company_id', '=', company.id), ('state', '=', 'draft')]),
         'last_entry_date': last.date,
         'obligations': _obligations(env, company, start, end),
@@ -355,11 +373,15 @@ class ConsultantApi(http.Controller):
 
     @http.route(API + '/me', type='json2', auth='user', methods=['GET'], readonly=True)
     def me(self):
-        """User login, hak aksesnya, dan daftar klien yang boleh dibuka."""
+        """User login, hak aksesnya, daftar klien yang boleh dibuka, dan apakah asisten AI aktif di server."""
+        from .api_ai import PROVIDER_LABELS, ai_provider  # api_ai mengimpor modul ini
         user = request.env.user
+        provider = ai_provider()
         return {
             'user': {'id': user.id, 'name': user.name, 'login': user.login},
             'rights': _rights(user),
+            'ai': bool(provider),
+            'ai_provider': PROVIDER_LABELS.get(provider),
             'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or ''} for c in user.company_ids.sorted('name')],
         }
 

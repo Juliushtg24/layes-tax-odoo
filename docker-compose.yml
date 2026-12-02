@@ -12,7 +12,8 @@ services:
     restart: unless-stopped
 
   odoo:
-    image: odoo:20
+    build: .          # odoo:20 + SDK anthropic (Dockerfile) untuk asisten AI
+    image: layes-odoo:20
     container_name: layes_odoo
     depends_on:
       - db
@@ -23,6 +24,11 @@ services:
       HOST: db
       USER: odoo
       PASSWORD: odoo
+      # Asisten AI (baca bukti lapor, draf pengingat). Isi di .env (lihat .env.example); Anthropic didahulukan bila
+      # keduanya diisi, keduanya kosong = fitur AI mati.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
     volumes:
       - odoo-web-data-20:/var/lib/odoo
       - ./config:/etc/odoo

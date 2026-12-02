@@ -243,3 +243,25 @@ class ConsultantWorkApi(http.Controller):
                                 'Posting atau hapus dulu di Odoo sebelum mengunci periode ini.')
         company.sudo().write(vals)
         return {'lock_date': company.fiscalyear_lock_date, 'tax_lock_date': company.tax_lock_date}
+
+    # -- Lapor SPT dipantau sejak ---------------------------------------
+    @http.route(CLIENT + '/filing-since', type='json2', auth='user', methods=['PATCH'])
+    def filing_since(self, client_id, **body):
+        """PATCH {since: "YYYY-MM" | null}: masa pertama yang lapor SPT-nya dicatat di aplikasi ini. Masa sebelumnya
+        berstatus lapor `luar` (tidak dipantau), bukan terlambat. Hanya Accounting Administrator; ditulis dengan
+        sudo seperti lock date karena res.company hanya boleh ditulis Administration/Settings."""
+        _require_json()
+        env, company = _client(client_id)
+        if not env.user.has_group('account.group_account_manager'):
+            raise Forbidden('Mengatur masa pantau lapor SPT hanya untuk grup Accounting Administrator di Odoo.')
+        _check_fields(body, {'since'})
+        if 'since' not in body:
+            raise BadRequest('Isi since (YYYY-MM) atau null')
+        since = False
+        if body['since']:
+            since = _to_date(f"{body['since']}-01" if len(str(body['since'])) == 7 else body['since'], 'since')
+            since = since.replace(day=1)
+            if since > _today(env):
+                raise UserError('Masa pantau tidak boleh di masa depan.')
+        company.sudo().write({'l10n_id_layes_filing_since': since})
+        return {'filing_since': company.l10n_id_layes_filing_since}

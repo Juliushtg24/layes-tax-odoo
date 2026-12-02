@@ -5,3 +5,7 @@ tax_filing_company_rule,Lapor SPT multi-company,l10n_id_layes.tax.filing,,crud,"
 access_client_note_read,access.client.note.read,l10n_id_layes.client.note,account.group_account_readonly,r,
 access_client_note_user,access.client.note.user,l10n_id_layes.client.note,account.group_account_user,crud,
 client_note_company_rule,Catatan klien multi-company,l10n_id_layes.client.note,,crud,"[('company_id', 'in', company_ids)]"
+access_ai_log_user,access.ai.log.user,l10n_id_layes.ai.log,account.group_account_user,r,
+ai_log_own_rule,Log AI: staf membaca log miliknya,l10n_id_layes.ai.log,account.group_account_user,r,"[('user_id', '=', user.id)]"
+ai_log_manager_rule,Log AI: Accounting Administrator membaca semua,l10n_id_layes.ai.log,account.group_account_manager,r,"[(1, '=', 1)]"
+ai_log_company_rule,Log AI multi-company,l10n_id_layes.ai.log,,crud,"[('company_id', 'in', company_ids)]"

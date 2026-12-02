@@ -44,3 +44,12 @@ class ClientNote(models.Model):
                                  default=lambda self: self.env.company)
     body = fields.Text(string='Catatan', required=True)
     pinned = fields.Boolean(string='Disematkan')
+
+
+class ResCompany(models.Model):
+    _inherit = 'res.company'
+
+    l10n_id_layes_filing_since = fields.Date(
+        string='Lapor SPT Dipantau Sejak',
+        help='Masa pertama yang lapor SPT Masa-nya dicatat di aplikasi konsultan (tanggal 1). Masa sebelumnya '
+             'tidak dihitung terlambat lapor, karena lapornya tidak dicatat di sini.')

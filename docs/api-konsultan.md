@@ -21,7 +21,7 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 
 | Method & path | Parameter | Isi |
 |---|---|---|
-| `GET /me` | | user, `rights` {read, manage, payroll}, daftar klien |
+| `GET /me` | | user, `rights` {read, edit, manage, payroll}, `ai` (asisten AI aktif di server), `ai_provider` ("Anthropic" / "OpenAI" / null), daftar klien |
 | `GET /clients` | `period` (default bulan lalu) | Dashboard semua klien: NPWP, PKP, lock date, jumlah entri draft, entri terakhir, `obligations` |
 | `GET {c}` | `period`, `year` | Kartu klien + `position` (kas, piutang, hutang hari ini) + `monthly` (pendapatan, biaya, laba per bulan) |
 | `GET {c}/tax/ppn` | `year` | Per bulan: keluaran, masukan, lebih bayar masuk (`carry_in`) / dibawa (`carry_out`), kurang bayar (`payable`), status setor |
@@ -45,6 +45,12 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `GET {c}/notes` · `POST {c}/notes` | body `{body, pinned?}` | Catatan tim per klien (disematkan dulu, terbaru dulu) |
 | `PATCH {c}/notes/<id>` · `DELETE` | body `{body?, pinned?}` | Isi/hapus hanya penulis atau Accounting Administrator; semat boleh semua penulis catatan |
 | `PATCH {c}/lock-dates` | body `{fiscalyear_lock_date?, tax_lock_date?}` (tanggal atau `null`) | Tutup buku. Accounting Administrator; ditulis dengan sudo setelah cek grup (res.company hanya bisa ditulis Settings di Community). Tanggal ≥ hari ini atau masih ada draft s.d. tanggal itu → 422. Hard lock tidak disediakan |
+| `PATCH {c}/filing-since` | body `{since: "YYYY-MM" \| null}` | Masa pertama yang lapor SPT-nya dicatat di aplikasi (`filing_since` di data klien). Masa sebelumnya berstatus lapor `luar`. Accounting Administrator, sudo seperti lock date; masa depan → 422 |
+| `POST {c}/ai/filing-extract` | body `{period, obligation, attachment {name, mimetype, data}}` | Asisten AI membaca BPE / bukti setor (PDF/PNG/JPG, maks. 10 MB) → `fields` {report_date?, bpe_number?, ntpn?, payment_date?, note?} yang lolos pemeriksaan, `warnings` (jenis SPT, masa, NPWP beda dengan klien, tanggal di masa depan, format NTPN; dihitung di server, bukan oleh model), `document`. Tidak menyimpan. Bookkeeper; 503 bila AI tidak aktif |
+| `POST {c}/ai/reminder-draft` | body `{period, channel: whatsapp\|email, instructions?}` | Draf pesan pengingat setor/lapor ke klien. `facts` = kewajiban masa yang belum beres (teks berformat dari buku besar, satu-satunya angka yang boleh dipakai model); `warnings` = jumlah Rp / tanggal di draf yang tidak ada di `facts`; `contact` {email, phone, whatsapp} dari data company. Tidak menyimpan / mengirim; tidak ada yang perlu diingatkan → 422. Bookkeeper; 503 bila AI tidak aktif |
+| `GET /ai/history` | `scope` (mine/all), `feature`, `status` (ok/error/limited), `client_id`, `limit` (maks. 100), `offset` | Riwayat permintaan AI terbaru dulu + `usage` {used, limit} milik user + `can_manage`. Bookkeeper melihat miliknya; `scope=all` hanya Accounting Administrator (403) |
+| `GET /ai/history/<id>` | | Satu log dengan `result` (isian form / draf pesan asli sebelum diedit staf). Log orang lain → 404 kecuali Accounting Administrator |
+| `PATCH /ai/settings` | body `{daily_limit}` (0-10000, 0 = tanpa batas) | Batas permintaan AI berhasil per staf per hari (`ir.config_parameter` `l10n_id_layes_consultant.ai_daily_limit`, default 30). Accounting Administrator, ditulis dengan sudo |
 | `GET {c}/aging` | `kind` (receivable/payable), `date` | Umur piutang/hutang per mitra + dokumen: belum jatuh tempo, 1–30, 31–60, 61–90, > 90 hari. Sisa per tanggal = saldo − pelunasan (partial reconcile) s.d. tanggal itu |
 | `GET {c}/aging/export` | sama | Excel |
 | `GET {c}/assets` | `year` | Aset: penyusutan komersial (jurnal terposting) vs fiskal (UU PPh Pasal 11, rumus sama dengan koreksi otomatis), nilai buku awal/akhir, selisih |
@@ -60,8 +66,17 @@ Per kewajiban PPN, PPh 21, PPh 23, PPh 4(2) untuk masa yang dipilih:
 - **Terutang** (`amount`) = kredit akun hutang pajak selama masa (PPN: keluaran − masukan).
 - **Sisa** (`outstanding`) = semua kredit s.d. akhir masa − semua setoran/kompensasi (debit) s.d. hari ini. `arrears` = bagian sisa dari masa sebelumnya.
 - `nihil` tidak ada pajak & tidak ada sisa · `lunas` · `belum` · `segera` ≤ 7 hari ke tenggat · `terlambat` lewat tenggat atau ada tunggakan masa lalu.
-- **Lapor** (`report_status`, terpisah dari setor): `dilapor` bila ada data lapor (`filing`) · `belum` (masa belum berakhir atau tenggat lapor masih jauh) · `segera` ≤ 7 hari ke tenggat lapor · `terlambat` lewat tenggat lapor. SPT nihil/lebih bayar tetap perlu ditandai dilapor.
+- **Lapor** (`report_status`, terpisah dari setor): `dilapor` bila ada data lapor (`filing`) · `belum` (masa belum berakhir atau tenggat lapor masih jauh) · `segera` ≤ 7 hari ke tenggat lapor · `terlambat` lewat tenggat lapor · `luar` masa sebelum `filing_since` klien (lapornya tidak dicatat di aplikasi, jadi tidak dihitung terlambat). SPT nihil/lebih bayar tetap perlu ditandai dilapor.
+- **Sisa PPN** (`outstanding`): saldo Hutang PPN Keluaran (22103-00) dikurangi PPN Masukan yang belum dikompensasikan (13604-00, debit s.d. akhir masa − kredit s.d. hari ini) = kurang bayar; `amount` PPN = keluaran − masukan masa itu.
 - Tenggat (PMK 81/2024): setor PPh tgl 15 & lapor tgl 20 bulan berikutnya; PPN setor & lapor akhir bulan berikutnya. Bila jatuh pada Sabtu, Minggu, libur nasional bertanggal tetap (1/1, 1/5, 1/6, 17/8, 25/12) atau **cuti global kalender kerja Odoo** (isi libur berpindah & cuti bersama dari SKB 3 Menteri tiap tahun), tenggat bergeser ke hari kerja berikutnya. Konfirmasi ke konsultan pajak.
+
+## Asisten AI (opsional)
+
+`controllers/api_ai.py` memanggil salah satu penyedia, dengan output JSON terstruktur: **Anthropic** bila `ANTHROPIC_API_KEY` diisi (Claude `claude-opus-5-5`, effort `low`, fallback server-side bila model menolak), selain itu **OpenAI** bila `OPENAI_API_KEY` diisi (Responses API, model `OPENAI_MODEL`, default `gpt-5.5`, reasoning `low`, `store=False`). SDK `anthropic` dan `openai` dipasang di image Odoo oleh `Dockerfile` repo ini. Kunci di `.env` (lihat `.env.example`), diteruskan `docker-compose.yml` ke container; lalu `docker compose up -d --build odoo`. Tanpa kunci, `GET /me` → `ai: false`, endpoint AI → 503, dan tombol AI di frontend tidak tampil. Saat ini (Des 2026) dipakai OpenAI sementara.
+
+**Log & batas harian.** Setiap permintaan ke dua endpoint AI dicatat di `l10n_id_layes.ai.log` (staf, klien, fitur, status ok/error/limited, model, token, durasi, ringkasan, hasil). Log ditulis dengan sudo di cursor terpisah supaya tetap tersimpan walau request gagal; user hanya punya hak baca (milik sendiri, atau semua untuk Accounting Administrator). Batas harian dihitung per staf dari permintaan berhasil sejak 00.00 zona waktu user; melewati batas → 429 dan log `limited` (tidak dikirim ke penyedia). Pengecekan dan pemanggilan tidak atomik, jadi permintaan bersamaan di batas terakhir bisa melebihi 1-2.
+
+Prinsip: model hanya membaca dokumen atau merangkai kalimat; angka, tanggal dan perbandingan dihitung di Python (`review_extraction`, `reminder_facts`, `check_draft`, diuji di `tests/test_ai.py` tanpa memanggil API, termasuk bentuk request ke kedua penyedia). Yang dikirim ke penyedia AI: file bukti lapor yang diunggah staf, atau nama klien + kewajiban pajak masa + nama staf (tanpa NPWP).
 
 ## Data demo
 
