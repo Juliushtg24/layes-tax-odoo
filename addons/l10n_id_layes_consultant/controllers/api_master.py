@@ -164,7 +164,7 @@ class ConsultantMasterApi(http.Controller):
 
     @http.route(CLIENT + '/form-options', type='json2', auth='user', methods=['GET'], readonly=True)
     def form_options(self, client_id):
-        """Pilihan untuk form: pajak aktif klien, negara, kode transaksi & jenis dokumen pembeli e-Faktur."""
+        """Pilihan untuk form: pajak aktif klien, negara, jurnal, cost center, kode transaksi & jenis dokumen pembeli."""
         env, company = _client(client_id)
         taxes = env['account.tax'].search([('company_id', '=', company.id), ('type_tax_use', 'in', ('sale', 'purchase'))],
                                           order='type_tax_use, sequence, name')
@@ -172,6 +172,11 @@ class ConsultantMasterApi(http.Controller):
             'taxes': [{'id': t.id, 'name': t.name, 'use': t.type_tax_use, 'amount': t.amount,
                        'kind': t.l10n_id_tax_type or None} for t in taxes],
             'countries': [{'id': c.id, 'name': c.name, 'code': c.code} for c in env['res.country'].search([])],
+            'journals': [{'id': j.id, 'name': j.name, 'code': j.code, 'type': j.type,
+                          'default_account_id': j.default_account_id.id or None}
+                         for j in env['account.journal'].search([('company_id', '=', company.id)], order='sequence, id')],
+            'analytic_accounts': [{'id': a.id, 'name': a.name} for a in env['account.analytic.account'].search(
+                [('company_id', 'in', (False, company.id))], order='name')],
             'kode_transaksi': [{'value': v, 'label': f'{v} {KODE_TRANSAKSI.get(v, label)}'}
                                for v, label in TAX_TRANSACTION_CODE],
             'document_types': [{'value': v, 'label': DOCUMENT_TYPE_LABELS[v]} for v in DOCUMENT_TYPES],

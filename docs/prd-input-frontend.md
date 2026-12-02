@@ -1,6 +1,6 @@
 # PRD & desain: semua penginputan pindah ke frontend konsultan
 
-Status: disetujui 2 Des 2026 (K1–K4 diputuskan, §11). Fase 0 dibangun 2 Des 2026 (20.0.1.7.0), fase 1 belum. Modul `l10n_id_layes_consultant` + frontend `../frontend`.
+Status: disetujui 2 Des 2026 (K1–K4 diputuskan, §11). Fase 0 (20.0.1.7.0) dan fase 1 (20.0.1.8.0) dibangun 2 Des 2026. Modul `l10n_id_layes_consultant` + frontend `../frontend`.
 Pembaca: tim Layes (konsultan dan pengembang).
 
 ## 1. Masalah
@@ -115,7 +115,7 @@ Prinsip:
 | Fase | Isi | Ukuran | Selesai bila |
 |---|---|---|---|
 | **0. Fondasi** ✅ | Spike S1 (preview), `Field` / `MoneyInput` / drawer data induk (§7), `form-options`, mitra & produk (list/cari/buat/ubah), hapus draft | M | Kendala Coretax "NPWP mitra kosong" diperbaiki tanpa membuka Odoo. **Selesai 2 Des 2026** |
-| **1. Dokumen harian** | `Combobox`, `LineItemsEditor`, `JournalLinesEditor`, `DocumentForm`, penjaga perubahan (§7; dibangun bersama pemakai pertamanya). Faktur & retur penjualan, tagihan & retur pembelian (dengan PPh 23), pembayaran, kas masuk/keluar, jurnal umum | L | Satu bulan entri klien demo non-persediaan bisa dibuat ulang hanya dari frontend, dan laporan/pajak sama persis |
+| **1. Dokumen harian** ✅ | `Combobox`, `LineItemsEditor`, `JournalLinesEditor`, `DocumentForm`, penjaga perubahan (§7; dibangun bersama pemakai pertamanya). Faktur & retur penjualan, tagihan & retur pembelian (dengan PPh 23), pembayaran, kas masuk/keluar, jurnal umum | L | Satu bulan entri klien demo non-persediaan bisa dibuat ulang hanya dari frontend, dan laporan/pajak sama persis. **Dibangun 2 Des 2026**; uji entri ulang satu bulan penuh belum dilakukan |
 | **2. Proses bulanan** | Aset (buat dari tagihan, konfirmasi, lepas), karyawan, batch gaji, saldo awal klien baru | M | Masa berikutnya (aset + gaji) dijalankan tanpa Odoo |
 | **3. Massal** | Impor Excel per jenis (dry run → commit), AI baca PDF faktur/tagihan → draft | M | Satu file Excel bulanan klien masuk sebagai draft dengan laporan baris ditolak |
 | ~~4. Opsional~~ | Sales/Purchase Order, persediaan: tidak dikerjakan (K1) | — | — |

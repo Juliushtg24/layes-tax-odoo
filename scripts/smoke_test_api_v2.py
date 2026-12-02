@@ -220,6 +220,16 @@ try:
     posted = get(f'/clients/{SINAR}/documents', state='posted', limit=1)['documents'][0]
     send('DELETE', f'/clients/{SINAR}/documents/{posted["id"]}', status=422)
     check('dokumen: terposting tidak bisa dihapus', True)
+
+    # ------------------------------------------------------------ dokumen dari frontend (fase 1; hanya baca)
+    service = next(p for p in get(f'/clients/{SINAR}/products')['products'] if not p['is_storable'])
+    prev = send('POST', f'/clients/{SINAR}/moves/preview', {
+        'move_type': 'out_invoice', 'lines': [{'product_id': service['id'], 'quantity': 2}]})
+    check('pratinjau: default produk dari Odoo', prev['lines'][0]['account'] and prev['lines'][0]['price_unit'] > 0
+          and near(prev['totals']['untaxed'], 2 * prev['lines'][0]['price_unit']), prev)
+    detail = send('GET', f'/clients/{SINAR}/moves/{posted["id"]}')
+    check('dokumen: detail terposting tidak bisa diubah', detail['state'] == 'posted' and not detail['editable'], detail)
+    send('PATCH', f'/clients/{SINAR}/moves/{posted["id"]}', {'ref': 'x'}, status=422)
 finally:
     for method, path, *body in reversed(cleanup):
         s.request(method, API + path, json=body[0] if body else {})
