@@ -12,6 +12,7 @@ services:
       - "443:443/udp"   # HTTP/3
     environment:
       DOMAIN: ${DOMAIN:?Isi DOMAIN di .env, mis. konsultan.layes.co.id}
+      ROBOTS_TAG: ${ROBOTS_TAG:-all}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${FRONTEND_DIST:-../frontend/dist}:/srv:ro

@@ -2,6 +2,8 @@
 # HTTPS otomatis (Let's Encrypt) bila DOMAIN = nama domain publik yang DNS-nya mengarah ke server ini.
 {$DOMAIN} {
 	encode zstd gzip
+	# Staging: ROBOTS_TAG="noindex, nofollow" di .env supaya tidak diindeks mesin pencari
+	header X-Robots-Tag "{$ROBOTS_TAG:all}"
 
 	# Pengelola database Odoo tidak boleh terbuka ke internet (Odoo juga dijalankan dengan --no-database-list)
 	handle /web/database/* {

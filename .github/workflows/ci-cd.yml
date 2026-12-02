@@ -1,7 +1,9 @@
 # CI/CD backend Layes (Odoo 20 + addons l10n_id_layes*).
 #   Pull request / push cabang mana pun -> cek sintaks + tes modul Odoo di database baru.
-#   Push ke main (setelah tes lulus) -> deploy ke server produksi lewat SSH (deploy/deploy.sh).
-#   Manual (Actions -> CI/CD -> Run workflow) -> deploy ulang commit/tag/cabang mana pun, mis. untuk rollback.
+#   Push ke main (setelah tes lulus) -> deploy otomatis ke STAGING lewat SSH (deploy/deploy.sh).
+#   Manual (Actions -> CI/CD -> Run workflow) -> deploy commit/tag/cabang mana pun ke staging atau PRODUCTION,
+#   mis. rilis ke produksi setelah dicek di staging, atau rollback.
+# Tiap environment GitHub (staging, production) punya secret & variabel server sendiri.
 # Pengaturan secret & variabel: deploy/README.md bagian "CI/CD".
 name: CI/CD
 
@@ -12,6 +14,11 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      environment:
+        description: "Tujuan deploy"
+        type: choice
+        options: [staging, production]
+        default: staging
       ref:
         description: "Commit, tag atau cabang yang di-deploy (kosong = main)"
         required: false
@@ -93,10 +100,10 @@ jobs:
     timeout-minutes: 30
     # Tambahkan "Required reviewers" di Settings -> Environments -> production untuk persetujuan manual.
     environment:
-      name: production
+      name: ${{ inputs.environment || 'staging' }}
       url: ${{ vars.APP_URL }}
     concurrency:
-      group: deploy-production-backend
+      group: deploy-${{ inputs.environment || 'staging' }}-backend
       cancel-in-progress: false
     env:
       DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
