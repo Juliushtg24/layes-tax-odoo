@@ -1,6 +1,6 @@
 # API Konsultan Pajak (`l10n_id_layes_consultant`)
 
-JSON API untuk frontend konsultan di `frontend/` (React + Vite). **Satu company Odoo = satu klien.** Klien yang boleh dibuka seorang konsultan = *Allowed Companies* di user Odoo-nya.
+JSON API untuk frontend konsultan di folder `frontend/` di sebelah repo ini (`../frontend`, React + Vite). **Satu company Odoo = satu klien.** Klien yang boleh dibuka seorang konsultan = *Allowed Companies* di user Odoo-nya.
 
 ## Koneksi
 
@@ -10,10 +10,10 @@ JSON API untuk frontend konsultan di `frontend/` (React + Vite). **Satu company 
 | Format | JSON polos (`type='json2'` Odoo 20). GET: parameter di query string. POST/PATCH/DELETE: body JSON dengan `Content-Type: application/json` (wajib, juga untuk DELETE; ini pengganti token CSRF) |
 | Login | `POST /web/session/authenticate` (JSON-RPC bawaan): `{"jsonrpc":"2.0","method":"call","params":{"db":"layes_fase1","login":"...","password":"..."}}` → cookie `session_id` |
 | Logout | `POST /web/session/destroy` (JSON-RPC, body `{"jsonrpc":"2.0","method":"call","params":{}}`) |
-| Hak akses | Tanpa sudo: grup Odoo berlaku. Baca = *Show Accounting Features - Readonly*; koreksi fiskal tulis = *Accounting Administrator*; data gaji = *HR Administrator* |
+| Hak akses | Tanpa sudo: grup Odoo berlaku. Baca = *Show Accounting Features - Readonly*; lapor SPT & catatan = *Show Full Accounting Features* (Bookkeeper); koreksi fiskal & tutup buku = *Accounting Administrator*; data gaji = *HR Administrator*. `GET /me` → `rights` {read, edit, manage, payroll} |
 | Error | Kode status HTTP + body `{"name","message",...}`: 400 parameter salah, 401/403 belum login / tidak berhak, 404 klien atau data tidak ada, 415 bukan JSON, 422 aturan bisnis (mis. akun bersaldo tanpa Kategori Laporan) |
 
-Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, proxy Vite meneruskan `/web` dan `/layes` ke `http://localhost:8069`; di produksi, reverse proxy (nginx/Caddy) melakukan hal yang sama.
+Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, proxy Vite meneruskan `/web`, `/layes` dan `/odoo` (tautan "buka di Odoo") ke `http://localhost:8069`; di produksi, reverse proxy (nginx/Caddy) melakukan hal yang sama.
 
 ## Endpoint
 
@@ -37,6 +37,21 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `PATCH {c}/fiscal-corrections/<id>` | body: field yang diubah | Ubah koreksi manual |
 | `DELETE {c}/fiscal-corrections/<id>` | body `{}` | Hapus koreksi manual (koreksi otomatis → 422) |
 | `POST {c}/fiscal-corrections/generate` | body `{year}` | Hitung ulang koreksi otomatis; koreksi manual tetap |
+| `GET {c}/filings` | `year` | Checklist lapor SPT Masa: per bulan, setiap kewajiban (status setor + `report_status` + `filing`). Non-PKP tanpa PPN |
+| `POST {c}/filings` | body `{period, obligation, report_date, bpe_number?, ntpn?, payment_date?, note?, attachment?}` | Tandai SPT Masa sudah dilapor. `attachment` = `{name, mimetype, data}` base64, PDF/PNG/JPG maks. 10 MB. Ganda → 422 |
+| `PATCH {c}/filings/<id>` | body: field yang diubah; `attachment: null` hapus bukti | Masa & jenis tidak bisa diubah (400) |
+| `DELETE {c}/filings/<id>` | body `{}` | Batalkan tanda lapor + hapus bukti |
+| `GET {c}/filings/<id>/attachment` | | Unduh bukti lapor (link biasa) |
+| `GET {c}/notes` · `POST {c}/notes` | body `{body, pinned?}` | Catatan tim per klien (disematkan dulu, terbaru dulu) |
+| `PATCH {c}/notes/<id>` · `DELETE` | body `{body?, pinned?}` | Isi/hapus hanya penulis atau Accounting Administrator; semat boleh semua penulis catatan |
+| `PATCH {c}/lock-dates` | body `{fiscalyear_lock_date?, tax_lock_date?}` (tanggal atau `null`) | Tutup buku. Accounting Administrator; ditulis dengan sudo setelah cek grup (res.company hanya bisa ditulis Settings di Community). Tanggal ≥ hari ini atau masih ada draft s.d. tanggal itu → 422. Hard lock tidak disediakan |
+| `GET {c}/aging` | `kind` (receivable/payable), `date` | Umur piutang/hutang per mitra + dokumen: belum jatuh tempo, 1–30, 31–60, 61–90, > 90 hari. Sisa per tanggal = saldo − pelunasan (partial reconcile) s.d. tanggal itu |
+| `GET {c}/aging/export` | sama | Excel |
+| `GET {c}/assets` | `year` | Aset: penyusutan komersial (jurnal terposting) vs fiskal (UU PPh Pasal 11, rumus sama dengan koreksi otomatis), nilai buku awal/akhir, selisih |
+| `GET {c}/assets/export` | `year` | Excel lampiran daftar penyusutan fiskal |
+| `GET {c}/payroll` | `year` | PPh 21 per karyawan dari slip terposting + perhitungan 1721-A1 (bruto, biaya jabatan, iuran pensiun, neto, PTKP, PKP, PPh Pasal 17 setahun, sudah dipotong, selisih). Butuh akses slip gaji (403); modul payroll tidak terpasang → 400. NIK hanya untuk grup HR |
+| `GET {c}/payroll/export` | `year` | Excel rekap 1721-A1 |
+| `GET {c}/documents` | `state` (draft/posted/all), `type` (out_invoice,in_invoice,...), `q`, `date_from`, `date_to`, `limit` (≤ 200), `offset` | Daftar dokumen terbaru dulu + `counts` draft/posted + `url` ke web client Odoo |
 
 ### Status kewajiban (`obligations[].status`)
 
@@ -45,6 +60,7 @@ Per kewajiban PPN, PPh 21, PPh 23, PPh 4(2) untuk masa yang dipilih:
 - **Terutang** (`amount`) = kredit akun hutang pajak selama masa (PPN: keluaran − masukan).
 - **Sisa** (`outstanding`) = semua kredit s.d. akhir masa − semua setoran/kompensasi (debit) s.d. hari ini. `arrears` = bagian sisa dari masa sebelumnya.
 - `nihil` tidak ada pajak & tidak ada sisa · `lunas` · `belum` · `segera` ≤ 7 hari ke tenggat · `terlambat` lewat tenggat atau ada tunggakan masa lalu.
+- **Lapor** (`report_status`, terpisah dari setor): `dilapor` bila ada data lapor (`filing`) · `belum` (masa belum berakhir atau tenggat lapor masih jauh) · `segera` ≤ 7 hari ke tenggat lapor · `terlambat` lewat tenggat lapor. SPT nihil/lebih bayar tetap perlu ditandai dilapor.
 - Tenggat (PMK 81/2024): setor PPh tgl 15 & lapor tgl 20 bulan berikutnya; PPN setor & lapor akhir bulan berikutnya. Bila jatuh pada Sabtu, Minggu, libur nasional bertanggal tetap (1/1, 1/5, 1/6, 17/8, 25/12) atau **cuti global kalender kerja Odoo** (isi libur berpindah & cuti bersama dari SKB 3 Menteri tiap tahun), tenggat bergeser ke hari kerja berikutnya. Konfirmasi ke konsultan pajak.
 
 ## Data demo
@@ -53,7 +69,10 @@ Per kewajiban PPN, PPh 21, PPh 23, PPh 4(2) untuk masa yang dipilih:
 
 ```
 docker compose run -T --rm odoo odoo shell -d layes_fase1 --no-http < scripts/seed_clients.py
+docker compose run -T --rm odoo odoo shell -d layes_fase1 --no-http < scripts/seed_consultant_v2.py
 ```
+
+`scripts/seed_consultant_v2.py` menambah: 5 karyawan + gaji Jan–Nov 2026 (THR Maret) di WM Company dengan setoran PPh 21 tiap bulan kecuali masa terakhir (komponen gaji Layes memakai akun company itu), 3 aset per klien PT Bangun Karya Teknik & PT Sinar Niaga Abadi (satu tanpa kelompok fiskal), SPT Masa Jan–Okt ditandai dilapor untuk 3 klien demo kecuali masa yang memang belum disetor, dan catatan tim. Backup sebelumnya: `.backup/layes_fase1-pre-consultant-v2.dump`.
 
 ## Uji
 
@@ -62,3 +81,9 @@ docker compose exec -T odoo python3 - layes_fase1 <login> <password> < scripts/s
 ```
 
 Login lewat HTTP seperti frontend, memanggil semua endpoint, mengecek neraca seimbang, Neraca Saldo = Buku Besar, ekspor PDF/Excel, CRUD koreksi fiskal, dan penolakan tulis tanpa JSON. Koreksi uji dihapus lagi di akhir; koreksi otomatis tahun 2026 dihitung ulang.
+
+```
+docker compose exec -T odoo python3 - layes_fase1 <login> <password> < scripts/smoke_test_api_v2.py
+```
+
+Fitur v2: status & checklist lapor SPT (tambah dengan bukti, unduh, ubah, batal, tolak ganda/non-PKP), catatan, tutup buku (kunci, tolak draft & tanggal hari ini, buka lagi), umur piutang/hutang = posisi hari ini dan = neraca saldo per tanggal lampau, aset (selisih = koreksi fiskal otomatis), PPh 21 per karyawan = rekap bulanan, daftar dokumen (draft = jumlah di kartu klien, filter, cari, halaman). Data uji dikembalikan di akhir.

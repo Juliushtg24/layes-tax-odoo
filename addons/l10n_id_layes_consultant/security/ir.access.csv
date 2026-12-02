@@ -1,0 +1,7 @@
+id,name,model_id,group_id/id,operation,domain
+access_tax_filing_read,access.tax.filing.read,l10n_id_layes.tax.filing,account.group_account_readonly,r,
+access_tax_filing_user,access.tax.filing.user,l10n_id_layes.tax.filing,account.group_account_user,crud,
+tax_filing_company_rule,Lapor SPT multi-company,l10n_id_layes.tax.filing,,crud,"[('company_id', 'in', company_ids)]"
+access_client_note_read,access.client.note.read,l10n_id_layes.client.note,account.group_account_readonly,r,
+access_client_note_user,access.client.note.user,l10n_id_layes.client.note,account.group_account_user,crud,
+client_note_company_rule,Catatan klien multi-company,l10n_id_layes.client.note,,crud,"[('company_id', 'in', company_ids)]"

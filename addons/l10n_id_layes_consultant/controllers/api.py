@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""JSON API untuk frontend konsultan pajak (folder frontend/). Satu company Odoo = satu klien.
+"""JSON API untuk frontend konsultan pajak (folder ../frontend di samping repo ini). Satu company Odoo = satu klien.
 
 * type='json2': body dan respons JSON polos; error = kode status HTTP (400 parameter, 403 hak akses, 404 klien/data
   tidak ada, 415 bukan JSON, 422 UserError) dengan body {"name", "message", ...}.
@@ -180,6 +180,8 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
         holidays = _holidays(env, company, start, end + relativedelta(months=2))
     specs = [o for o in OBLIGATIONS if not codes or o[0] in codes]
     accounts = _accounts_by_code(env, [o[2] for o in specs])
+    filings = {f.obligation: f for f in env['l10n_id_layes.tax.filing'].search(
+        [('company_id', '=', company.id), ('period', '=', start)])}
     ids = [a.id for a in accounts.values()]
     Line = env['account.move.line']
 
@@ -210,17 +212,55 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
             status = 'segera'
         else:
             status = 'belum'
+        report_due = _deadline(end, report_day, holidays)
+        filing = filings.get(code)
         row = {
             'code': code, 'label': label, 'account_code': account_code,
             'amount': ppn[0] - ppn[1] if code == 'ppn' else accrued,
             'outstanding': max(0.0, outstanding), 'arrears': arrears,
-            'pay_deadline': due, 'report_deadline': _deadline(end, report_day, holidays),
+            'pay_deadline': due, 'report_deadline': report_due,
             'days_left': (due - today).days, 'status': status,
+            'report_days_left': (report_due - today).days,
+            'report_status': _report_status(filing, end, report_due, today),
+            'filing': _filing(filing),
         }
         if code == 'ppn':
             row.update(output=ppn[0], input=ppn[1])
         result.append(row)
     return result
+
+
+def _report_status(filing, period_end, report_due, today):
+    """Status lapor SPT Masa: dilapor / belum (masa belum berakhir atau tenggat jauh) / segera / terlambat."""
+    if filing:
+        return 'dilapor'
+    if today <= period_end:
+        return 'belum'
+    if today > report_due:
+        return 'terlambat'
+    return 'segera' if (report_due - today).days <= DUE_SOON_DAYS else 'belum'
+
+
+def _filing(rec):
+    if not rec:
+        return None
+    return {
+        'id': rec.id, 'period': rec.period.strftime('%Y-%m'), 'obligation': rec.obligation,
+        'report_date': rec.report_date, 'bpe_number': rec.bpe_number or '', 'ntpn': rec.ntpn or '',
+        'payment_date': rec.payment_date or None, 'note': rec.note or '',
+        'attachment': _ref(rec.attachment_id, 'name', 'mimetype'),
+        'user': rec.write_uid.name, 'updated': rec.write_date,
+    }
+
+
+def _rights(user):
+    Slip = user.env['l10n_id_layes.payslip'] if 'l10n_id_layes.payslip' in user.env else None
+    return {
+        'read': user.has_group('account.group_account_readonly'),
+        'edit': user.has_group('account.group_account_user'),  # lapor SPT, catatan
+        'manage': user.has_group('account.group_account_manager'),  # koreksi fiskal, tutup buku
+        'payroll': bool(Slip is not None and Slip.has_access('read')),
+    }
 
 
 def _client_card(env, company, start, end):
@@ -316,16 +356,10 @@ class ConsultantApi(http.Controller):
     @http.route(API + '/me', type='json2', auth='user', methods=['GET'], readonly=True)
     def me(self):
         """User login, hak aksesnya, dan daftar klien yang boleh dibuka."""
-        env = request.env
-        user = env.user
-        Slip = env['l10n_id_layes.payslip'] if 'l10n_id_layes.payslip' in env else None
+        user = request.env.user
         return {
             'user': {'id': user.id, 'name': user.name, 'login': user.login},
-            'rights': {
-                'read': user.has_group('account.group_account_readonly'),
-                'manage': user.has_group('account.group_account_manager'),  # koreksi fiskal
-                'payroll': bool(Slip is not None and Slip.has_access('read')),
-            },
+            'rights': _rights(user),
             'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or ''} for c in user.company_ids.sorted('name')],
         }
 
