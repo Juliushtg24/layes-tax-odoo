@@ -378,3 +378,18 @@ class ConsultantBooksApi(http.Controller):
                                 '(pembayaran akan dilepas dari dokumen).')
             move.button_draft()
         return _document(move)
+
+    @http.route(CLIENT + '/documents/<int:move_id>', type='json2', auth='user', methods=['DELETE'])
+    def document_delete(self, client_id, move_id, **body):
+        """DELETE: hapus dokumen draft. Aturan Odoo tetap berlaku (mis. draft yang pernah diposting) -> 422."""
+        _require_json()
+        env, company = _client(client_id)
+        if not env.user.has_group('account.group_account_user'):
+            raise Forbidden('Menghapus dokumen hanya untuk grup Bookkeeper (Show Full Accounting Features) di Odoo.')
+        move = env['account.move'].search([('id', '=', move_id), ('company_id', '=', company.id)])
+        if not move:
+            raise NotFound('Dokumen tidak ditemukan')
+        if move.state != 'draft':
+            raise UserError('Hanya dokumen draft yang bisa dihapus.')
+        move.unlink()
+        return {'id': move_id, 'deleted': True}

@@ -2,3 +2,4 @@
 from . import test_consultant
 from . import test_ai
 from . import test_coretax
+from . import test_master

@@ -199,6 +199,27 @@ try:
     check('dokumen: halaman', page2['offset'] == 5 and page2['total'] > 10)
     get(f'/clients/{SINAR}/documents', type='bukan', status=400)
     get(f'/clients/{SINAR}/documents', state='batal', status=400)
+
+    # ------------------------------------------------------------ data induk (prd-input-frontend fase 0)
+    opts = get(f'/clients/{SINAR}/form-options')
+    check('form-options: pajak klien & kode transaksi', opts['taxes'] and {t['use'] for t in opts['taxes']} == {
+        'sale', 'purchase'} and any(k['value'] == '04' for k in opts['kode_transaksi']), opts['taxes'][:2])
+    partners = get(f'/clients/{SINAR}/partners')
+    check('mitra: daftar + hak', partners['total'] > 0 and 'can_create' in partners, partners['total'])
+    mitra = partners['partners'][0]
+    found = get(f'/clients/{SINAR}/partners', q=mitra['name'][:6])
+    check('mitra: cari nama', any(p['id'] == mitra['id'] for p in found['partners']))
+    cleanup.append(('PATCH', f'/clients/{SINAR}/partners/{mitra["id"]}', {'city': mitra['city']}))
+    edited = send('PATCH', f'/clients/{SINAR}/partners/{mitra["id"]}', {'city': 'Kota Smoke Test'})
+    check('mitra: ubah kota', edited['city'] == 'Kota Smoke Test')
+    send('PATCH', f'/clients/{SINAR}/partners/{mitra["id"]}', {'vat': '1234'}, status=400)
+    products = get(f'/clients/{WM}/products')
+    shared = next(p for p in products['products'] if p['shared'])
+    check('produk: bersama hanya dibaca', not shared['editable'])
+    send('PATCH', f'/clients/{WM}/products/{shared["id"]}', {'list_price': 1}, status=422)
+    posted = get(f'/clients/{SINAR}/documents', state='posted', limit=1)['documents'][0]
+    send('DELETE', f'/clients/{SINAR}/documents/{posted["id"]}', status=422)
+    check('dokumen: terposting tidak bisa dihapus', True)
 finally:
     for method, path, *body in reversed(cleanup):
         s.request(method, API + path, json=body[0] if body else {})
