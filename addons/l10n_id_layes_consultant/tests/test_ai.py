@@ -228,6 +228,37 @@ class TestAiApi(HttpCase):
             self.assertEqual(self.send('/ai/reminder-draft', {'period': '2026-10', 'channel': 'email'}).status_code,
                              422)
 
+    def test_move_extract_matches_partner_tax_and_totals(self):
+        vendor = self.env['res.partner'].create({'name': 'Pemasok Baca AI', 'company_id': self.company.id,
+                                                 'vat': '0915432876012000', 'country_id': self.env.ref('base.id').id})
+        ppn = self.env['account.tax'].search([('company_id', '=', self.company.id), ('l10n_id_tax_type', '=', 'ppn_in'),
+                                              ('type_tax_use', '=', 'purchase')], limit=1)
+        vat = 2_000_000 * ppn.amount / 100
+        doc = {'issuer_name': 'PT Pemasok', 'issuer_npwp': '0915.4328.7601.2000', 'recipient_name': self.company.name,
+               'recipient_npwp': self.company.vat, 'document_number': 'INV/77', 'tax_invoice_number': '04002600000012345',
+               'date': '2026-11-03', 'due_date': '2099-01-31', 'notes': '',
+               'lines': [{'description': 'Sewa genset', 'quantity': 2, 'unit_price': 1_000_000, 'discount_amount': None}],
+               'subtotal': 2_000_000, 'vat_amount': vat, 'total': 2_000_000 + vat}
+        body = {'move_type': 'in_invoice', 'attachment': {'name': 't.pdf', 'mimetype': 'application/pdf', 'data': PDF}}
+        with patch.object(api_ai, 'ai_provider', return_value='openai'),                 patch.object(api_ai, '_llm', lambda *a, **k: (doc, META)):
+            res = self.send('/ai/move-extract', body)
+            self.assertEqual(res.status_code, 200, res.text)
+            out = res.json()
+            self.assertEqual(out['warnings'], [])
+            f = out['fields']
+            self.assertEqual((f['partner']['id'], f['invoice_date']), (vendor.id, '2026-11-03'))
+            self.assertEqual(len(f['ref']), 17)  # nomor faktur pajak pemasok, bukan nomor invoice
+            self.assertEqual(f['lines'][0]['tax_ids'], ppn.ids)  # dipilih server dari nilai PPN dokumen
+
+            other = dict(doc, issuer_npwp=None, issuer_name='Toko Tak Dikenal', recipient_npwp='0011223344556677',
+                         total=1)
+            with patch.object(api_ai, '_llm', lambda *a, **k: (other, META)):
+                warn = ' '.join(self.send('/ai/move-extract', body).json()['warnings'])
+            self.assertIn('bukan NPWP klien', warn)
+            self.assertIn('belum ada', warn)
+            self.assertIn('Total menurut Odoo', warn)
+            self.assertEqual(self.send('/ai/move-extract', dict(body, move_type='entry')).status_code, 400)
+
 
 @tagged('post_install', '-at_install')
 class TestAiLog(HttpCase):

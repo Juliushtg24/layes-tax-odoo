@@ -5,3 +5,4 @@ from . import test_coretax
 from . import test_master
 from . import test_moves
 from . import test_process
+from . import test_import

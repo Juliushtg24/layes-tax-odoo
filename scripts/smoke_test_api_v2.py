@@ -242,6 +242,15 @@ try:
     run = get(f'/clients/{WM}/payroll/runs/{runs["runs"][0]["id"]}')
     check('gaji: slip & komponen', run['slips'] and run['components'] and near(sum(s['net'] for s in run['slips']), run['net']))
     check('gaji: karyawan', len(get(f'/clients/{WM}/employees')['employees']) == 5)
+
+    # ------------------------------------------------------------ impor Excel (fase 3; periksa saja, tidak menyimpan)
+    tpl = get(f'/clients/{SINAR}/imports/template', kind='jurnal')
+    check('impor: templat xlsx', openpyxl.load_workbook(io.BytesIO(tpl.content)).sheetnames == ['Data', 'Contoh', 'Referensi', 'Petunjuk'])
+    csv_text = '\n'.join(['No Dokumen;Tanggal;Jurnal;Akun;Debit;Kredit', 'S-1;2026-11-30;MISC;61050-00;1000;',
+                          'S-1;2026-11-30;;10100-00;;1000'])
+    dry = send('POST', f'/clients/{SINAR}/imports', {'kind': 'jurnal', 'file': {
+        'name': 'smoke.csv', 'data': base64.b64encode(csv_text.encode()).decode()}})
+    check('impor: periksa tanpa menyimpan', dry['total'] == 1 and dry['failed'] == 0 and not dry['created'], dry)
 finally:
     for method, path, *body in reversed(cleanup):
         s.request(method, API + path, json=body[0] if body else {})

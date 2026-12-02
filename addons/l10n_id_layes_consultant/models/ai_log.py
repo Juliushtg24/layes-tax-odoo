@@ -18,7 +18,8 @@ class AiLog(models.Model):
 
     user_id = fields.Many2one('res.users', string='Staf', required=True, index=True, ondelete='cascade')
     company_id = fields.Many2one('res.company', string='Klien', required=True, index=True, ondelete='cascade')
-    feature = fields.Selection([('filing_extract', 'Baca bukti lapor'), ('reminder_draft', 'Draf pengingat')],
+    feature = fields.Selection([('filing_extract', 'Baca bukti lapor'), ('reminder_draft', 'Draf pengingat'),
+                                ('move_extract', 'Baca faktur/tagihan')],
                                string='Fitur', required=True)
     status = fields.Selection([('ok', 'Berhasil'), ('error', 'Gagal'), ('limited', 'Ditolak batas harian')],
                               string='Status', required=True)

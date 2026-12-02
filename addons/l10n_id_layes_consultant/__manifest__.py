@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Indonesia - Akuntansi Layes: API Konsultan',
-    'version': '20.0.1.9.0',
+    'version': '20.0.1.10.0',
     'category': 'Accounting/Localizations',
     'countries': ['id'],
     'summary': 'JSON API untuk frontend konsultan pajak multi-klien (satu company = satu klien)',
@@ -22,6 +22,7 @@ Controller JSON (type="json2", login session Odoo) untuk aplikasi React konsulta
 * Data induk dari frontend: mitra, produk/jasa, pilihan form; hapus dokumen draft
 * Dokumen dari frontend: faktur, tagihan, retur, jurnal kas/bank & umum (pratinjau pajak Odoo), pembayaran
 * Proses bulanan dari frontend: aset tetap (buat dari tagihan, konfirmasi, lepas), karyawan, batch gaji
+* Impor Excel (faktur, tagihan, kas, jurnal/saldo awal): templat per klien, periksa dulu, simpan sebagai draft
 * Asisten AI (Anthropic atau OpenAI, opsional): baca bukti lapor SPT untuk mengisi form, draf pesan pengingat ke klien. Butuh paket
   python `anthropic`/`openai` (Dockerfile) dan ANTHROPIC_API_KEY atau OPENAI_API_KEY; tanpa itu fitur AI mati.
   Setiap permintaan dicatat (l10n_id_layes.ai.log) dengan batas harian per staf; riwayat di GET /ai/history.
