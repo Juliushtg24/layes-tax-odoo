@@ -14,10 +14,10 @@ internet ──443──> caddy ──┬── /, /klien/*, /riwayat-ai, /asset
 1. VPS Ubuntu 24.04 (mis. Hostinger VPS KVM 2: 2 vCPU, 8 GB RAM) dengan kunci SSH admin. DNS domain hanya berisi
    record **A** (dan AAAA bila ada) ke IP VPS itu; hapus record lain untuk nama yang sama (mis. CDN web hosting),
    kalau tidak sertifikat HTTPS gagal terbit.
-2. Jalankan `deploy/server-setup.sh` sebagai root (Docker, firewall ufw 22/80/443, swap 4 GB, pembaruan keamanan
+2. Jalankan `deploy/server-setup.sh` sebagai root (lewat `sudo`) (Docker, firewall ufw 22/80/443, swap 4 GB, pembaruan keamanan
    otomatis, user `deploy`, `/opt/layes`, clone repo, `.env` dan `config/odoo.prod.conf` dengan password acak):
    ```bash
-   ssh root@IP "DEPLOY_PUBKEY='$(cat ~/.ssh/layes_github_deploy.pub)' bash -s -- staging.layesconsultant.com staging"      < deploy/server-setup.sh
+   ssh admin@IP "sudo DEPLOY_PUBKEY='$(cat ~/.ssh/layes_github_deploy.pub)' bash -s -- staging.layesconsultant.com staging"      < deploy/server-setup.sh
    ```
    Argumen kedua `staging` = header `X-Robots-Tag: noindex` (tidak diindeks mesin pencari); untuk produksi `production`.
 3. Rahasia server ada di luar git (repo ini publik; `deploy.sh` menolak server yang mengubah file yang dilacak git):
