@@ -14,7 +14,7 @@ from odoo.http import request
 
 from .api import CLIENT, _client, _require_json
 from .api_books import MOVE_TYPES
-from .api_master import _partner_domain
+from .api_master import _partner_domain, system_journals
 from .api_work import _check_fields, _to_date
 
 INVOICE_TYPES = {'out_invoice': 'sale', 'out_refund': 'sale', 'in_invoice': 'purchase', 'in_refund': 'purchase'}
@@ -122,8 +122,9 @@ def _move_vals(env, company, body, move=None):
     vals = {} if move else {'move_type': move_type, 'company_id': company.id}
     if body.get('journal_id'):
         journal_types = (use,) if use else ('general', 'cash', 'bank')
-        vals['journal_id'] = _one(env, 'account.journal', body['journal_id'],
-                                  [('company_id', '=', company.id), ('type', 'in', journal_types)], 'Jurnal').id
+        vals['journal_id'] = _one(env, 'account.journal', body['journal_id'], [
+            ('company_id', '=', company.id), ('type', 'in', journal_types),
+            ('id', 'not in', system_journals(company).ids)], 'Jurnal').id
     elif not move and not use:
         raise BadRequest('Jurnal wajib diisi')
     for key in ('ref', 'narration'):
@@ -169,10 +170,13 @@ def _ref(rec, *fnames):
 
 
 def _totals(move):
+    """tax_totals Odoo. base = dasar pengenaan per kelompok pajak: l10n_id mengecilkannya ke 11/12 untuk PPN non-mewah
+    (DPP nilai lain) dan menambah " (on DPP)" berbahasa Inggris ke nama; nama dikembalikan, DPP-nya dikirim sendiri."""
     t = move.tax_totals or {}
     return {
         'untaxed': t.get('base_amount', 0.0), 'tax': t.get('tax_amount', 0.0), 'total': t.get('total_amount', 0.0),
-        'taxes': [{'name': g['group_name'], 'amount': g['tax_amount']}
+        'taxes': [{'name': g['group_name'].removesuffix(' (on DPP)'), 'amount': g['tax_amount'],
+                   'base': g.get('display_base_amount') if g.get('display_base_amount') is not False else None}
                   for sub in t.get('subtotals', []) for g in sub.get('tax_groups', [])],
     }
 
@@ -215,6 +219,7 @@ def _detail(move):
         'generated': bool(generated),
         'editable': bookkeeper and move.state == 'draft' and not generated,
         'can_pay': bookkeeper and invoice and move.state == 'posted' and move.payment_state in ('not_paid', 'partial'),
+        'can_create_asset': bookkeeper and move.l10n_id_can_create_asset,
         'url': f'/odoo/action-account.action_move_journal_line/{move.id}',
     }
 

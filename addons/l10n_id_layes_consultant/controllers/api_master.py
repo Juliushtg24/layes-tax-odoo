@@ -16,9 +16,15 @@ from odoo.exceptions import UserError
 from odoo.http import request
 
 from odoo.addons.l10n_id_efaktur_coretax.models.account_move import TAX_TRANSACTION_CODE
+from odoo.addons.l10n_id_layes.models.asset import FISCAL_GROUPS, FISCAL_LIFE
 
 from .api import CLIENT, _arg, _client, _int, _require_json
 from .api_work import _check_fields
+
+
+def system_journals(company):
+    """Jurnal otomatis Odoo (selisih kurs, PPN basis kas, valuasi stok): tidak untuk entri manual."""
+    return company.currency_exchange_journal_id | company.tax_cash_basis_journal_id | company.account_stock_journal_id
 
 SEARCH_LIMIT_MAX = 200
 # Label Indonesia untuk staf (selection Odoo berbahasa Inggris); kode sama dengan TAX_TRANSACTION_CODE Odoo.
@@ -174,9 +180,11 @@ class ConsultantMasterApi(http.Controller):
             'countries': [{'id': c.id, 'name': c.name, 'code': c.code} for c in env['res.country'].search([])],
             'journals': [{'id': j.id, 'name': j.name, 'code': j.code, 'type': j.type,
                           'default_account_id': j.default_account_id.id or None}
-                         for j in env['account.journal'].search([('company_id', '=', company.id)], order='sequence, id')],
+                         for j in env['account.journal'].search([('company_id', '=', company.id)], order='sequence, id')
+                         - system_journals(company)],
             'analytic_accounts': [{'id': a.id, 'name': a.name} for a in env['account.analytic.account'].search(
                 [('company_id', 'in', (False, company.id))], order='name')],
+            'fiscal_groups': [{'value': v, 'label': label, 'life': FISCAL_LIFE[v]} for v, label in FISCAL_GROUPS],
             'kode_transaksi': [{'value': v, 'label': f'{v} {KODE_TRANSAKSI.get(v, label)}'}
                                for v, label in TAX_TRANSACTION_CODE],
             'document_types': [{'value': v, 'label': DOCUMENT_TYPE_LABELS[v]} for v in DOCUMENT_TYPES],

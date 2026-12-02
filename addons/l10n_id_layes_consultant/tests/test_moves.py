@@ -51,6 +51,9 @@ class TestMovesApi(HttpCase):
         self.assertTrue(line['account'])
         created = self.send('POST', '/moves', body).json()
         self.assertEqual(created['totals'], preview['totals'])
+        [ppn] = preview['totals']['taxes']
+        self.assertFalse(ppn['name'].endswith('(on DPP)'))  # label Inggris l10n_id dibuang, DPP dikirim sendiri
+        self.assertAlmostEqual(ppn['base'], preview['totals']['untaxed'] * 11 / 12, delta=1)  # DPP nilai lain
         self.assertEqual(created['state'], 'draft')
         self.assertIn('aplikasi konsultan', self.env['account.move'].browse(created['id']).message_ids[0].body)
         self.assertEqual(self.send('POST', '/moves/preview', {'move_type': 'entry'}).status_code, 400)
@@ -83,6 +86,12 @@ class TestMovesApi(HttpCase):
         self.assertEqual(self.send('POST', '/moves', self.bill(
             lines=[{'product_id': storable.id, 'quantity': 1}])).status_code, 422)
         self.assertEqual(self.send('POST', '/moves', self.bill(lines=[])).status_code, 400)
+        exch = self.company.currency_exchange_journal_id
+        if exch:  # jurnal otomatis Odoo tidak untuk entri manual, dan tidak ditawarkan di form
+            self.assertEqual(self.send('POST', '/moves', {'move_type': 'entry', 'journal_id': exch.id, 'date': '2025-06-11',
+                                                          'lines': [{'account_id': self.expense.id, 'debit': 1}]}).status_code, 400)
+            journals = self.url_open(self.url + '/form-options').json()['journals']
+            self.assertNotIn(exch.id, [j['id'] for j in journals])
 
     def test_entry_balanced_and_refund_link(self):
         lines = [{'account_id': self.expense.id, 'debit': 250_000, 'name': 'Bensin'},

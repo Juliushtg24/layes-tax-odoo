@@ -230,6 +230,18 @@ try:
     detail = send('GET', f'/clients/{SINAR}/moves/{posted["id"]}')
     check('dokumen: detail terposting tidak bisa diubah', detail['state'] == 'posted' and not detail['editable'], detail)
     send('PATCH', f'/clients/{SINAR}/moves/{posted["id"]}', {'ref': 'x'}, status=422)
+
+    # ------------------------------------------------------------ proses bulanan (fase 2; hanya baca)
+    drafts = get(f'/clients/{SINAR}/assets/drafts')
+    check('aset: daftar draft + hak', 'can_create' in drafts and isinstance(drafts['assets'], list))
+    asset_id = get(f'/clients/{SINAR}/assets', year=2026)['assets'][0]['id']
+    asset = get(f'/clients/{SINAR}/assets/{asset_id}')
+    check('aset: detail + jadwal', asset['lines'] and not asset['editable'], asset['state'])
+    runs = get(f'/clients/{WM}/payroll/runs', year=2026)
+    check('gaji: batch 2026 WM', len(runs['runs']) >= 11 and all(r['state'] == 'posted' for r in runs['runs']), len(runs['runs']))
+    run = get(f'/clients/{WM}/payroll/runs/{runs["runs"][0]["id"]}')
+    check('gaji: slip & komponen', run['slips'] and run['components'] and near(sum(s['net'] for s in run['slips']), run['net']))
+    check('gaji: karyawan', len(get(f'/clients/{WM}/employees')['employees']) == 5)
 finally:
     for method, path, *body in reversed(cleanup):
         s.request(method, API + path, json=body[0] if body else {})
