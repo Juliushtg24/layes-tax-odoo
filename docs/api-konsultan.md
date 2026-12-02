@@ -61,6 +61,9 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `POST {c}/documents/{id}/post` · `POST {c}/documents/{id}/draft` | body `{}` | Posting draft / kembalikan ke draft (Bookkeeper, tanpa sudo: tanggal kunci & field wajib Odoo → 422). Dokumen yang sudah ada pembayarannya tidak bisa dikembalikan ke draft dari sini (422). Respons = satu baris dokumen |
 | `GET {c}/efaktur` · `POST {c}/efaktur` | `period`; POST body `{invoice_ids}` | Faktur keluaran ber-PPN masa + kendala per faktur + dokumen XML; POST membuat XML Coretax lewat modul Odoo `l10n_id_efaktur_coretax` (Bookkeeper; validasi Odoo → 422). Lihat [prd-coretax.md](prd-coretax.md) |
 | `GET {c}/efaktur/documents/{id}/xml` · `DELETE {c}/efaktur/documents/{id}` | – | Unduh XML e-Faktur / hapus dokumen XML (faktur bisa dibuat ulang) |
+| `POST {c}/efaktur/numbers` | `{items: [{id, nsfp}]}` | Catat nomor faktur pajak Coretax (17 angka, null = hapus) pada faktur keluaran; juga dipakai "catat dari berkas Coretax" di rekonsiliasi |
+| `GET {c}/retur` · `GET {c}/retur/export` | `period` | Nota retur pembelian ber-PPN Masukan + kendala; XML `InputTaxInvoiceReturn` (Retur Pajak Masukan), 422 bila ada kendala (tagihan asal tanpa nomor faktur 17 angka, NPWP pemasok) |
+| `POST {c}/bupot/numbers` | `{items: [{id (baris pajak), number}]}` | Catat nomor bukti potong Coretax pada baris BPPU |
 | `GET {c}/bupot` | `period` | Calon bukti potong BPPU (PPh 23/4(2) dari tagihan pembelian) dan BPMP (slip gaji, butuh grup HR) + kendala + KOP per pajak |
 | `GET {c}/bupot/export` | `period`, `kind` (bpu/bpmp) | XML impor Coretax `BpuBulk` / `MmPayrollBulk`; 422 bila masih ada kendala |
 | `PATCH {c}/taxes/{id}` | `{tax_object_code}` (NN-NNN-NN) | Kode objek pajak Coretax pajak PPh (Accounting Administrator) |

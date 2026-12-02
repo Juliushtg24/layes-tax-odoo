@@ -2,3 +2,4 @@
 from . import consultant
 from . import ai_log
 from . import account_tax
+from . import account_move

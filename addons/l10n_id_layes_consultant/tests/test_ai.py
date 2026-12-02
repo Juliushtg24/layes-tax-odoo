@@ -314,7 +314,9 @@ class TestAiLog(HttpCase):
                          403)
         self.authenticate('admin', 'admin')
         everyone = self.get('/ai/history?scope=all&feature=reminder_draft').json()
-        self.assertEqual([l['id'] for l in everyone['logs']], [mine.id])
+        ids = [l['id'] for l in everyone['logs']]  # DB bisa sudah berisi log nyata: cek milik tes ini saja
+        self.assertEqual(ids[0], mine.id)  # terbaru dulu
+        self.assertNotIn(other.id, ids)  # filter feature
         self.assertTrue(everyone['can_manage'])
         self.assertEqual(self.get(f'/ai/history/{mine.id}').json()['user']['name'], 'Staf AI')
         res = self.url_open('/layes/api/v1/ai/settings', json={'daily_limit': 50}, method='PATCH')

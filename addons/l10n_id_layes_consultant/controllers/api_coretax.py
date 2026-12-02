@@ -57,14 +57,19 @@ def _xml(root_name, tin, list_name, item_name, items):
     etree.SubElement(root, 'TIN').text = tin
     container = etree.SubElement(root, list_name)
     for item_fields in items:
-        item = etree.SubElement(container, item_name)
-        for tag, value in item_fields:
-            element = etree.SubElement(item, tag)
-            if value is None:
-                element.set('{%s}nil' % XSI, 'true')
-            else:
-                element.text = str(value)
+        _add(etree.SubElement(container, item_name), item_fields)
     return etree.tostring(root, xml_declaration=True, encoding='UTF-8', pretty_print=True)
+
+
+def _add(parent, item_fields):
+    """Anak-anak elemen berurutan; nilai None -> xsi:nil."""
+    for tag, value in item_fields:
+        element = etree.SubElement(parent, tag)
+        if value is None:
+            element.set('{%s}nil' % XSI, 'true')
+        else:
+            element.text = str(value)
+    return parent
 
 
 def _move_ref(move):
@@ -127,6 +132,86 @@ def _get_efaktur_document(env, company, doc_id):
     return doc
 
 
+def _retur_rows(env, company, start, end):
+    """Nota retur pembelian ber-PPN Masukan di masa -> XML Retur Pajak Masukan Coretax (retur dibuat pihak pembeli).
+    Angka per baris memakai pembangun baris e-Faktur Odoo (kode barang/jasa, satuan, DPP Nilai Lain 11/12, PPN)."""
+    refunds = env['account.move'].browse(
+        [m.id for m in _ppn_by_move(env, company, start, end, 'ppn_in', ('in_refund',))])
+    rows = []
+    for refund in refunds.sorted(lambda m: (m.invoice_date or m.date, m.name)):
+        origin, partner = refund.reversed_entry_id, refund.commercial_partner_id
+        number = re.sub(r'\D', '', origin.ref or '')
+        issues = []
+        if not origin:
+            issues.append('Nota retur tidak terhubung ke tagihan asal (buat dari tagihan dengan tombol Credit Note)')
+        elif len(number) != 17:
+            issues.append(f'Nomor faktur pajak pemasok di tagihan {origin.name} (kolom Referensi) harus 17 angka')
+        if not _npwp16(partner.vat):
+            issues.append('NPWP pemasok kosong atau bukan 15/16 digit')
+        base_lines, _rest = refund._l10n_id_coretax_dispatch_negative_lines()
+        vals = {}
+        for base_line in base_lines:
+            base_line['record']._l10n_id_coretax_build_invoice_line_vals(vals, base_line)
+        origin_qty = {(l.product_id.id, l.name): l.quantity for l in origin.invoice_line_ids}
+        lines = []
+        for base_line, v in zip(base_lines, vals.get('lines', [])):
+            record = base_line['record']
+            tax_base, other = float(v['TaxBase']), float(v['OtherTaxBase'])
+            lines.append({
+                'type': v['Opt'], 'name': v['Name'][:500] or record.product_id.display_name or '-', 'code': v['Code'],
+                'quantity': origin_qty.get((record.product_id.id, record.name), record.quantity), 'unit': v['Unit'],
+                'unit_price': float(v['Price']), 'stlg_rate': float(v['STLGRate']), 'return_quantity': v['Qty'],
+                'discount': float(v['TotalDiscount']), 'tax_base': tax_base, 'other_tax_base': other,
+                'other_check': other != tax_base, 'vat': float(v['VAT']), 'stlg': float(v['STLG']),
+            })
+        if not lines:
+            issues.append('Tidak ada baris barang/jasa ber-PPN')
+        total = lambda key: round(sum(l[key] for l in lines), 2)  # noqa: E731
+        rows.append({
+            'id': refund.id, 'move': _move_ref(refund), 'date': refund.invoice_date or refund.date,
+            'partner': {'id': partner.id, 'name': partner.name}, 'npwp': _npwp16(partner.vat),
+            'origin': _move_ref(origin) | {'ref': origin.ref or None} if origin else None, 'number': number or None,
+            'tax_base': total('tax_base'), 'other_tax_base': total('other_tax_base'), 'vat': total('vat'),
+            'stlg': total('stlg'), 'lines': lines, 'issues': issues,
+        })
+    return rows
+
+
+def _retur_xml(tin, rows):
+    root = etree.Element('InputTaxInvoiceReturn', nsmap={'xsi': XSI})
+    etree.SubElement(root, 'TIN').text = tin
+    container = etree.SubElement(root, 'InputReturnDataList')
+    for r in rows:
+        data = etree.SubElement(container, 'InputReturnData')
+        _add(etree.SubElement(data, 'TransactionDocumentData'), [
+            ('InvoiceNumber', r['number']), ('SellerTIN', r['npwp']), ('ReturnDate', r['date'].strftime('%d-%m-%Y')),
+            ('ReturnTaxBase', _num(r['tax_base'])), ('ReturnOtherTaxBase', _num(r['other_tax_base'])),
+            ('ReturnVAT', _num(r['vat'])), ('ReturnSTLG', _num(r['stlg']))])
+        details = etree.SubElement(data, 'TransactionDetailsData')
+        for line in r['lines']:
+            _add(etree.SubElement(details, 'Rows'), [
+                ('Type', line['type']), ('Name', line['name']), ('Code', line['code']),
+                ('Quantity', _num(line['quantity'])), ('Unit', line['unit']), ('UnitPrice', _num(line['unit_price'])),
+                ('STLGRate', _num(line['stlg_rate'])), ('ReturnQuantity', _num(line['return_quantity'])),
+                ('ReturnDiscount', _num(line['discount'])), ('ReturnTaxBase', _num(line['tax_base'])),
+                ('ReturnOtherTaxBase', _num(line['other_tax_base'])),
+                ('ReturnOtherTaxBaseCheck', 'true' if line['other_check'] else 'false'),
+                ('ReturnVAT', _num(line['vat'])), ('ReturnSTLG', _num(line['stlg']))])
+        _add(etree.SubElement(details, 'FooterRow'), [
+            ('ReturnTaxBaseTotal', _num(r['tax_base'])), ('ReturnOtherTaxBaseTotal', _num(r['other_tax_base'])),
+            ('ReturnVATTotal', _num(r['vat'])), ('ReturnSTLGTotal', _num(r['stlg']))])
+    return etree.tostring(root, xml_declaration=True, encoding='UTF-8', pretty_print=True)
+
+
+def _number_items(body, key):
+    """body {items: [{id, <key>: teks | null}]} -> {id: nilai bersih atau False}."""
+    items = body.get('items')
+    if not isinstance(items, list) or not items or not all(
+            isinstance(i, dict) and isinstance(i.get('id'), int) and key in i for i in items):
+        raise BadRequest(f'items harus daftar {{id, {key}}}')
+    return {i['id']: (str(i[key] or '').strip() or False) for i in items}
+
+
 # ----------------------------------------------------------------------
 # e-Bupot
 # ----------------------------------------------------------------------
@@ -157,7 +242,7 @@ def _bpu_rows(env, company, start, end):
                     'code': tax.l10n_id_tax_object_code or None},
             'base': abs(line.tax_base_amount), 'rate': abs(tax.amount), 'amount': abs(line.balance),
             'document_number': move.ref or move.name, 'document_date': move.invoice_date or move.date,
-            'issues': issues,
+            'number': line.l10n_id_layes_bupot_number or None, 'issues': issues,
         })
     return rows
 
@@ -247,6 +332,8 @@ def _ppn_recon(env, company, start, end):
         if tax_type == 'ppn_out':
             if move.move_type == 'out_invoice' and not move.l10n_id_coretax_document:
                 add('no_efaktur', 'todo', move, 'Belum dibuatkan XML e-Faktur.', amount)
+            elif move.move_type == 'out_invoice' and not move.l10n_id_layes_nsfp:
+                add('not_uploaded', 'todo', move, 'XML sudah dibuat, nomor faktur pajak Coretax belum dicatat.', amount)
             continue
         partner = move.commercial_partner_id
         if not _npwp16(partner.vat):
@@ -369,15 +456,17 @@ def _match_coretax(side, odoo_docs, rows):
     """Cocokkan baris Coretax dengan dokumen Odoo. Kunci utama: keluaran Referensi = nomor faktur Odoo; masukan nomor
     faktur pajak = referensi tagihan (angka saja). Cadangan: NPWP + PPN sama. Selisih bila PPN beda > Rp1."""
     digits = lambda s: re.sub(r'\D', '', s or '')  # noqa: E731
-    by_key = {}
+    by_key, by_number = {}, {}
     for doc in odoo_docs:
         key = (doc['name'] or '').strip().upper() if side == 'keluaran' else digits(doc['ref'])
         if key:
             by_key.setdefault(key, doc)
+        if doc.get('nsfp'):
+            by_number.setdefault(doc['nsfp'], doc)
     used, matched, mismatched, only_coretax = set(), [], [], []
     for row in rows:
         key = (row['reference'] or '').strip().upper() if side == 'keluaran' else digits(row['number'])
-        doc = by_key.get(key) if key else None
+        doc = (by_key.get(key) if key else None) or by_number.get(digits(row['number']))
         if doc is None or doc['id'] in used:
             doc = next((d for d in odoo_docs if d['id'] not in used and row['npwp'] and d['npwp'] == row['npwp']
                         and abs(d['ppn'] - row['ppn']) <= 1), None)
@@ -401,7 +490,8 @@ def _odoo_ppn_docs(env, company, start, end, side):
         partner = move.commercial_partner_id
         docs.append({'id': move.id, 'name': move.name, 'ref': move.ref or None, 'url': f'/odoo/account.move/{move.id}',
                      'date': move.invoice_date or move.date, 'partner': partner.name, 'npwp': _npwp16(partner.vat),
-                     'dpp': abs(move.amount_untaxed_signed), 'ppn': round(ppn, 2)})
+                     'dpp': abs(move.amount_untaxed_signed), 'ppn': round(ppn, 2),
+                     'nsfp': move.l10n_id_layes_nsfp or None})
     return sorted(docs, key=lambda d: (d['date'], d['id']))
 
 
@@ -463,15 +553,33 @@ class ConsultantCoretaxApi(http.Controller):
                 'partner_url': f'/odoo/res.partner/{partner.id}', 'npwp': partner.vat or None,
                 'kode_transaksi': move.l10n_id_kode_transaksi or None, 'dpp': abs(move.amount_untaxed_signed),
                 'ppn': round(ppn[move], 2), 'document': {'id': doc.id, 'name': doc.name} if doc else None,
+                'nsfp': move.l10n_id_layes_nsfp or None,
                 'issues': [] if doc else _efaktur_issues(move),
             })
         docs = moves.l10n_id_coretax_document.sorted('create_date', reverse=True)
         return {
             'pkp': company.l10n_id_pkp, 'company_issues': _company_efaktur_issues(company),
             'counts': {'total': len(invoices), 'generated': sum(1 for i in invoices if i['document']),
+                       'uploaded': sum(1 for i in invoices if i['nsfp']),
                        'ready': sum(1 for i in invoices if not i['document'] and not i['issues'])},
             'invoices': invoices, 'documents': [_efaktur_document(d) for d in docs],
         }
+
+    @http.route(CLIENT + '/efaktur/numbers', type='json2', auth='user', methods=['POST'])
+    def efaktur_numbers(self, client_id, **body):
+        """POST {items: [{id, nsfp}]}: catat nomor faktur pajak Coretax (17 angka; null = hapus) pada faktur keluaran
+        terposting. Dipakai isian per faktur dan "simpan dari berkas Coretax" di rekonsiliasi."""
+        _require_json()
+        env, company = _client(client_id)
+        self._require_edit(env)
+        values = {k: v and re.sub(r'\D', '', v) for k, v in _number_items(body, 'nsfp').items()}
+        moves = env['account.move'].search([('id', 'in', list(values)), ('company_id', '=', company.id),
+                                            ('move_type', '=', 'out_invoice'), ('state', '=', 'posted')])
+        if len(moves) != len(values):
+            raise NotFound('Faktur keluaran terposting tidak ditemukan')
+        for move in moves:
+            move.l10n_id_layes_nsfp = values[move.id]
+        return {'saved': len(moves)}
 
     @http.route(CLIENT + '/efaktur/documents/<int:doc_id>', type='json2', auth='user', methods=['DELETE'])
     def efaktur_document_delete(self, client_id, doc_id, **_body):
@@ -540,6 +648,49 @@ class ConsultantCoretaxApi(http.Controller):
         filename = f"{kind.upper()} {company.name} {start:%Y-%m}.xml"
         return request.make_response(content, [
             ('Content-Type', 'application/xml'), ('Content-Disposition', content_disposition(filename))])
+
+    @http.route(CLIENT + '/bupot/numbers', type='json2', auth='user', methods=['POST'])
+    def bupot_numbers(self, client_id, **body):
+        """POST {items: [{id (baris pajak BPPU), number}]}: catat nomor bukti potong Coretax (null = hapus)."""
+        _require_json()
+        env, company = _client(client_id)
+        self._require_edit(env)
+        values = _number_items(body, 'number')
+        lines = env['account.move.line'].search([
+            ('id', 'in', list(values)), ('company_id', '=', company.id), ('parent_state', '=', 'posted'),
+            ('tax_line_id.l10n_id_tax_type', 'in', BPU_TYPES)])
+        if len(lines) != len(values):
+            raise NotFound('Baris bukti potong tidak ditemukan')
+        for line in lines:
+            line.l10n_id_layes_bupot_number = values[line.id] and values[line.id][:30]
+        return {'saved': len(lines)}
+
+    # -- Retur pajak masukan ------------------------------------------------
+    @http.route(CLIENT + '/retur', type='json2', auth='user', methods=['GET'], readonly=True)
+    def retur(self, client_id):
+        """?period=YYYY-MM: nota retur pembelian ber-PPN Masukan + kendala (calon XML Retur Pajak Masukan)."""
+        env, company = _client(client_id)
+        start, end = _period(env)
+        rows = _retur_rows(env, company, start, end)
+        return {'rows': rows, 'issues_count': sum(1 for r in rows if r['issues']),
+                'totals': {'vat': round(sum(r['vat'] for r in rows), 2)}}
+
+    @http.route(CLIENT + '/retur/export', type='http', auth='user', methods=['GET'], readonly=True)
+    def retur_export(self, client_id, **_kw):
+        """?period=YYYY-MM -> XML InputTaxInvoiceReturn. Ditolak bila ada kendala."""
+        env, company = _client(client_id)
+        start, end = _period(env)
+        tin = _npwp16(company.vat)
+        rows = _retur_rows(env, company, start, end)
+        if not rows:
+            raise UnprocessableEntity('Tidak ada nota retur ber-PPN Masukan di masa ini.')
+        problems = ([] if tin else ['NPWP klien kosong atau bukan 15/16 digit']) + [
+            f"{r['move']['name']}: {issue}" for r in rows for issue in r['issues']]
+        if problems:
+            raise UnprocessableEntity('Lengkapi dulu: ' + '; '.join(problems[:10]))
+        return request.make_response(_retur_xml(tin, rows), [
+            ('Content-Type', 'application/xml'),
+            ('Content-Disposition', content_disposition(f'RETUR PM {company.name} {start:%Y-%m}.xml'))])
 
     @http.route(CLIENT + '/taxes/<int:tax_id>', type='json2', auth='user', methods=['PATCH'])
     def tax_update(self, client_id, tax_id, **body):

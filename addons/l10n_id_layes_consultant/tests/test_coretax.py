@@ -9,12 +9,16 @@ from odoo import Command
 from odoo.tests import HttpCase, TransactionCase, tagged
 
 from ..controllers.api_coretax import (
-    _bpmp, _bpmp_xml, _bpu_rows, _bpu_xml, _num, _npwp16, _parse_num, _ppn_recon, _withholder)
+    _bpmp, _bpmp_xml, _bpu_rows, _bpu_xml, _num, _npwp16, _parse_num, _ppn_recon, _retur_rows, _retur_xml, _withholder)
 
 API = '/layes/api/v1/clients/%s'
 BPU_ORDER = ['TaxPeriodMonth', 'TaxPeriodYear', 'CounterpartTin', 'IDPlaceOfBusinessActivityOfIncomeRecipient',
              'TaxCertificate', 'TaxObjectCode', 'TaxBase', 'Rate', 'Document', 'DocumentNumber', 'DocumentDate',
              'IDPlaceOfBusinessActivity', 'GovTreasurerOpt', 'SP2DNumber', 'WithholdingDate']
+RETUR_DOC_ORDER = ['InvoiceNumber', 'SellerTIN', 'ReturnDate', 'ReturnTaxBase', 'ReturnOtherTaxBase', 'ReturnVAT',
+                   'ReturnSTLG']
+RETUR_ROW_ORDER = ['Type', 'Name', 'Code', 'Quantity', 'Unit', 'UnitPrice', 'STLGRate', 'ReturnQuantity', 'ReturnDiscount',
+                   'ReturnTaxBase', 'ReturnOtherTaxBase', 'ReturnOtherTaxBaseCheck', 'ReturnVAT', 'ReturnSTLG']
 BPMP_ORDER = ['TaxPeriodMonth', 'TaxPeriodYear', 'CounterpartOpt', 'CounterpartPassport', 'CounterpartTin',
               'StatusTaxExemption', 'Position', 'TaxCertificate', 'TaxObjectCode', 'Gross', 'Rate',
               'IDPlaceOfBusinessActivity', 'WithholdingDate']
@@ -114,6 +118,38 @@ class TestCoretaxLogic(CoretaxData, TransactionCase):
         self.assertEqual(el['Rate'].text, _num(row['rate']))
         self.assertEqual(el['CounterpartPassport'].get('{http://www.w3.org/2001/XMLSchema-instance}nil'), 'true')
 
+    def test_retur_rows_and_xml(self):
+        bill = self.env['account.move'].with_company(self.company).create({
+            'move_type': 'in_invoice', 'partner_id': self.vendor.id, 'invoice_date': date(2020, 10, 2),
+            'date': date(2020, 10, 2), 'ref': '04002500000000123',  # nomor faktur pajak 17 angka
+            'invoice_line_ids': [Command.create({'name': 'Kertas A4', 'quantity': 10, 'price_unit': 120_000,
+                                                 'tax_ids': [Command.set(self.ppn_in.ids)]})]})
+        bill.action_post()
+        refund = bill._reverse_moves([{'invoice_date': date(2020, 10, 20), 'date': date(2020, 10, 20)}])
+        refund.invoice_line_ids.quantity = 4  # retur 4 dari 10
+        refund.action_post()
+        [row] = [r for r in _retur_rows(self.env, self.company, date(2020, 10, 1), date(2020, 10, 31))
+                 if r['id'] == refund.id]
+        self.assertFalse(row['issues'])
+        self.assertEqual(row['number'], '04002500000000123')
+        [line] = row['lines']
+        self.assertEqual((line['quantity'], line['return_quantity'], line['tax_base']), (10, 4, 480_000))
+        self.assertEqual((line['other_tax_base'], line['vat']), (440_000, 52_800))  # 11/12 DPP, 12% x DPP lain
+        root = etree.fromstring(_retur_xml(_npwp16(self.company.vat), [row]))
+        doc = root.find('.//TransactionDocumentData')
+        self.assertEqual([c.tag for c in doc], RETUR_DOC_ORDER)
+        self.assertEqual((doc.findtext('ReturnDate'), doc.findtext('SellerTIN'), doc.findtext('ReturnVAT')),
+                         ('20-10-2020', '0073625188431000', '52800'))
+        rows = root.find('.//TransactionDetailsData/Rows')
+        self.assertEqual([c.tag for c in rows], RETUR_ROW_ORDER)
+        self.assertEqual(rows.findtext('ReturnOtherTaxBaseCheck'), 'true')
+        self.assertEqual(root.findtext('.//FooterRow/ReturnVATTotal'), '52800')
+
+        bill.ref = 'tanpa nomor'
+        [row] = [r for r in _retur_rows(self.env, self.company, date(2020, 10, 1), date(2020, 10, 31))
+                 if r['id'] == refund.id]
+        self.assertIn('harus 17 angka', row['issues'][0])
+
     def test_ppn_recon_findings(self):
         start, end = date(2020, 6, 1), date(2020, 6, 30)
         invoice = self._move(self.env, 'out_invoice', self.customer, self.ppn_out, date(2020, 6, 5))
@@ -160,6 +196,16 @@ class TestCoretaxApi(CoretaxData, HttpCase):
         self.assertEqual(self.send('POST', '/efaktur', {'invoice_ids': [ready.id]}).status_code, 422)  # sudah ada
         self.assertEqual(self.send('POST', '/efaktur', {'invoice_ids': [no_npwp.id]}).status_code, 422)  # validasi Odoo
 
+        recon = self.url_open(self.url + '/ppn-recon?period=2020-04').json()
+        self.assertIn(('not_uploaded', ready.id), {(f['kind'], f['move']['id']) for f in recon['findings']})
+        self.assertEqual(self.send('POST', '/efaktur/numbers', {'items': [{'id': ready.id, 'nsfp': '123'}]}).status_code,
+                         422)
+        saved = self.send('POST', '/efaktur/numbers', {'items': [{'id': ready.id, 'nsfp': '040.026-00.00000001-1'}]})
+        self.assertEqual(saved.json(), {'saved': 1})
+        self.assertEqual(ready.l10n_id_layes_nsfp, '04002600000000011')
+        recon = self.url_open(self.url + '/ppn-recon?period=2020-04').json()
+        self.assertNotIn(ready.id, [f['move']['id'] for f in recon['findings'] if f['kind'] == 'not_uploaded'])
+
         self.assertEqual(self.send('DELETE', f"/efaktur/documents/{doc['id']}", {}).status_code, 200)
         self.assertFalse(ready.l10n_id_coretax_document)
 
@@ -174,6 +220,11 @@ class TestCoretaxApi(CoretaxData, HttpCase):
         res = self.url_open(export)
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(etree.fromstring(res.content).tag, 'BpuBulk')
+        [row] = [r for r in self.url_open(self.url + '/bupot?period=2020-07').json()['bpu']['rows']
+                 if r['document_number'] == 'TAG-1']
+        self.assertEqual(self.send('POST', '/bupot/numbers', {'items': [{'id': row['id'], 'number': ' 2000001234 '}]}
+                                   ).json(), {'saved': 1})
+        self.assertEqual(self.env['account.move.line'].browse(row['id']).l10n_id_layes_bupot_number, '2000001234')
 
     def test_coretax_upload_matching(self):
         invoice = self._move(self.env, 'out_invoice', self.customer, self.ppn_out, date(2020, 8, 4))

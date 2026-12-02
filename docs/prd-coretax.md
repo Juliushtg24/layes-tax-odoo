@@ -1,6 +1,6 @@
 # PRD & desain: e-Faktur Coretax, e-Bupot, Rekonsiliasi PPN
 
-Status: disetujui untuk dibangun, 2 Des 2026. Modul `l10n_id_layes_consultant` 20.0.1.5.0 + frontend konsultan (tab
+Status: dibangun 2 Des 2026 (v1: 20.0.1.5.0; retur & nomor Coretax: 20.0.1.6.0). Modul `l10n_id_layes_consultant` + frontend konsultan (tab
 **Pajak & lapor SPT**). Pembaca: tim Layes (konsultan dan pengembang).
 
 ## 1. Masalah
@@ -25,13 +25,15 @@ selisih baru ketahuan saat lapor. Data yang dibutuhkan sebenarnya sudah ada di O
 - G3. Staf melihat rekonsiliasi PPN satu masa: buku besar vs faktur, temuan yang perlu diperbaiki, dan (bila
   mengunggah daftar faktur dari Coretax) faktur yang cocok, selisih, hanya di Odoo, hanya di Coretax.
 
-**Bukan tujuan (v1)**
+- G4 (20.0.1.6.0). XML Retur Pajak Masukan dari nota retur pembelian; catat nomor faktur pajak (NSFP) dan nomor
+  bukti potong dari Coretax, manual atau dari berkas Coretax yang diunggah di rekonsiliasi.
+
+**Bukan tujuan**
 
 - Mengunggah langsung ke Coretax atau menandatangani (Coretax tidak punya API publik untuk wajib pajak; impor XML
   dan tanda tangan elektronik tetap di portal).
-- Nota retur (out_refund), uang muka, PPh 26 (lawan transaksi luar negeri), BP21 (bukan pegawai), BPA1 tahunan,
-  pembetulan bukti potong.
-- Menyimpan status "sudah diunggah ke Coretax" / NSFP per faktur.
+- Retur pajak keluaran (dibuat pembeli di Coretax), uang muka (Coretax tidak menerima lewat impor XML), PPh 26,
+  BP21 (bukan pegawai), BPA1 tahunan, pembetulan bukti potong, nomor bukti potong BPMP.
 
 ## 3. Pengguna dan hak
 
@@ -78,6 +80,8 @@ sampai ratusan dokumen).
 | Perubahan | Alasan |
 |---|---|
 | `account.tax.l10n_id_tax_object_code` (Char, pola `NN-NNN-NN`) | KOP per pajak PPh; satu pajak = satu objek (mis. "PPh 23 Jasa 2%"). Diisi sekali per klien. |
+| `account.move.l10n_id_layes_nsfp` (17 angka) | NSFP faktur keluaran dari Coretax: status "di Coretax" + kunci pencocokan rekonsiliasi |
+| `account.move.line.l10n_id_layes_bupot_number` | Nomor bukti potong Coretax per baris pajak BPPU |
 | Tidak ada model bukti potong | Ekspor stateless per masa; Coretax yang menyimpan nomor bukti potong. Ditinjau ulang bila perlu pembetulan (§11). |
 | e-Faktur memakai model Odoo `l10n_id_efaktur_coretax.document` | Sudah menandai faktur mana yang sudah masuk XML, mencegah faktur ganda. |
 
@@ -154,6 +158,41 @@ aktif di header.
 - Uji UI (puppeteer) alur ketiga layar.
 - **Manual wajib sebelum dipakai klien**: impor satu XML e-Faktur, BPPU, BPMP ke Coretax (akun uji / klien nyata
   dengan data kecil) dan catat hasilnya di dokumen ini.
+
+### 10.1 Hasil uji skema (2 Des 2026)
+
+XML buatan sistem divalidasi terhadap XSD turunan dari contoh resmi DJP (repo Tristan-tech-ai/nadi, bukan terbitan
+DJP), di transaksi yang di-rollback:
+
+| Berkas | Skema | Hasil |
+|---|---|---|
+| e-Faktur (modul Odoo), 1 faktur jasa Rp3.000.000, PPN 12% × DPP 11/12 = Rp330.000 | `TaxInvoice.xsd` | Valid |
+| BPPU, 1 bukti potong PPh 23 2% | `BpuBulk.xsd` | Valid (TaxPeriodYear ≥ 2024) |
+| BPMP | (tidak ada XSD) | Diuji urutan elemen di unit test |
+| Retur Pajak Masukan, 2 baris (retur 4 dari 10 + 1 jasa), DPP lain 11/12 | `InputTaxInvoiceReturn.xsd` | Valid |
+
+### 10.2 Checklist uji impor Coretax (dikerjakan staf dengan akun Coretax klien)
+
+Pakai klien dengan data kecil dan masa yang belum dilaporkan. Faktur/bupot hasil impor berstatus **draft** di
+Coretax sampai ditandatangani, jadi bisa dihapus bila salah.
+
+1. Lengkapi data: NPWP 16 digit klien, pembeli/pemasok (NPWP + negara), kode transaksi faktur, KOP pajak PPh,
+   NIK + jabatan karyawan.
+2. e-Faktur: tab e-Faktur → pilih 1 faktur → Buat XML → unduh. Coretax › e-Faktur › Pajak Keluaran › Impor Data →
+   unggah → cek Monitoring Impor. Catat: diterima / pesan error.
+3. BPPU: tab e-Bupot → XML BPPU. Coretax › e-Bupot › BPPU › Impor Data. Catat hasilnya.
+4. BPMP: tab e-Bupot → XML BPMP. Coretax › e-Bupot › BPMP › Impor Data. Catat hasilnya.
+5. Retur: tab e-Faktur → bagian Retur pajak masukan → XML retur. Coretax › e-Faktur › Pajak Masukan › Retur ›
+   Impor Data. Catat hasilnya.
+6. Hapus draft uji di Coretax bila tidak dipakai. Isi tabel di bawah, lalu kirim pesan error (bila ada) ke pengembang:
+   perbaikan ada di `_bpu_xml` / `_bpmp_xml` (controllers/api_coretax.py).
+
+| Tanggal | Klien | Berkas | Hasil Coretax | Catatan |
+|---|---|---|---|---|
+| | | e-Faktur | | |
+| | | BPPU | | |
+| | | BPMP | | |
+| | | Retur PM | | |
 
 ## 11. Trade-off dan yang ditinjau ulang
 
