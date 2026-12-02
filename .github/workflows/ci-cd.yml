@@ -1,0 +1,162 @@
+# CI/CD backend Layes (Odoo 20 + addons l10n_id_layes*).
+#   Pull request / push cabang mana pun -> cek sintaks + tes modul Odoo di database baru.
+#   Push ke main (setelah tes lulus) -> deploy otomatis ke STAGING lewat SSH (deploy/deploy.sh).
+#   Manual (Actions -> CI/CD -> Run workflow) -> deploy commit/tag/cabang mana pun ke staging atau PRODUCTION,
+#   mis. rilis ke produksi setelah dicek di staging, atau rollback.
+# Tiap environment GitHub (staging, production) punya secret & variabel server sendiri.
+# Pengaturan secret & variabel: deploy/README.md bagian "CI/CD".
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Tujuan deploy"
+        type: choice
+        options: [staging, production]
+        default: staging
+      ref:
+        description: "Commit, tag atau cabang yang di-deploy (kosong = main)"
+        required: false
+      upgrade_modules:
+        description: "Paksa upgrade modul ini (dipisah koma); kosong = deteksi otomatis dari perubahan addons/"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Sintaks Python & XML
+        run: |
+          python3 -m compileall -q addons scripts
+          find addons -name '*.xml' -print0 | xargs -0 -n1 python3 -c \
+            'import sys, xml.dom.minidom as m; m.parse(sys.argv[1])'
+      - name: Sintaks skrip deploy
+        run: bash -n deploy/deploy.sh
+
+  test:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: lint
+    env:
+      DB: ci
+      # Semua modul Layes; tes ada di l10n_id_layes_consultant (60+ tes TransactionCase/HttpCase).
+      TAGS: /l10n_id_layes,/l10n_id_layes_consultant,/l10n_id_layes_payroll
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image Odoo (Dockerfile)
+        run: docker compose build odoo
+      - name: Start Postgres
+        run: |
+          docker compose up -d db
+          for _ in $(seq 1 30); do docker compose exec -T db pg_isready -U odoo && break; sleep 2; done
+      - name: Pasang modul di database baru
+        run: |
+          docker compose run --rm -T odoo odoo -d "$DB" --stop-after-init --no-http \
+            -i l10n_id_layes_consultant,l10n_id_layes_payroll
+      - name: Bootstrap company uji (Indonesia, IDR, bagan akun Layes)
+        run: |
+          docker compose run --rm -T odoo odoo shell -d "$DB" --no-http < scripts/ci_bootstrap.py | tee bootstrap.log
+          grep -q CI_BOOTSTRAP_OK bootstrap.log
+      - name: Tes modul
+        run: |
+          set -o pipefail
+          docker compose run --rm -T odoo odoo -d "$DB" --test-enable --test-tags "$TAGS" --stop-after-init \
+            2>&1 | tee test.log
+          # Odoo keluar non-nol bila ada tes gagal; pastikan juga tesnya benar-benar berjalan.
+          grep -E "odoo.tests.result: 0 failed, 0 error\(s\) of [1-9][0-9]* tests" test.log
+      - name: Simpan log tes
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: odoo-test-log
+          path: test.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  deploy:
+    needs: test
+    # Push ke main: hanya setelah tes lulus. Manual: tanpa tes ulang (commit yang di-deploy sudah lulus CI saat
+    # di-push; rollback darurat tidak perlu menunggu ~10 menit tes).
+    if: >-
+      !failure() && !cancelled() &&
+      github.repository == 'Juliushtg24/layes-tax-odoo' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Tambahkan "Required reviewers" di Settings -> Environments -> production untuk persetujuan manual.
+    environment:
+      name: ${{ inputs.environment || 'staging' }}
+      url: ${{ vars.APP_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment || 'staging' }}-backend
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      # deploy.sh diambil dari commit workflow ini, bukan dari commit target: commit lama (rollback) belum tentu
+      # punya skripnya.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tentukan commit
+        id: target
+        env:
+          REF: ${{ inputs.ref }}
+          UPGRADE_MODULES: ${{ inputs.upgrade_modules }}
+        run: |
+          [[ "$UPGRADE_MODULES" =~ ^[a-z0-9_,]*$ ]] || { echo "upgrade_modules tidak valid: $UPGRADE_MODULES" >&2; exit 1; }
+          if [ -z "$REF" ]; then SHA="$GITHUB_SHA"
+          else SHA="$(git rev-parse --verify --quiet "$REF^{commit}" || git rev-parse --verify "origin/$REF^{commit}")"
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Deploy $SHA: $(git log -1 --format=%s "$SHA")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Siapkan SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_PATH SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "$v belum diisi (lihat deploy/README.md bagian CI/CD)" >&2; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host prod
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          EOF
+      - name: Deploy
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+          UPGRADE_MODULES: ${{ inputs.upgrade_modules }}
+        run: ssh prod "UPGRADE_MODULES='$UPGRADE_MODULES' bash -s -- '$SHA' '$DEPLOY_PATH/layes-tax'" < deploy/deploy.sh
+      - name: Cek dari luar
+        if: env.APP_URL != ''
+        run: |
+          for _ in $(seq 1 10); do curl -fsS --max-time 10 "$APP_URL/web/health" && exit 0; sleep 6; done
+          echo "$APP_URL/web/health tidak menjawab" >&2; exit 1

@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 .backup/
+config/odoo.prod.conf
+.deploy/

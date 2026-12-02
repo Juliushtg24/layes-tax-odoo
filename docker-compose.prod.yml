@@ -12,6 +12,7 @@ services:
       - "443:443/udp"   # HTTP/3
     environment:
       DOMAIN: ${DOMAIN:?Isi DOMAIN di .env, mis. konsultan.layes.co.id}
+      ROBOTS_TAG: ${ROBOTS_TAG:-all}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${FRONTEND_DIST:-../frontend/dist}:/srv:ro
@@ -24,6 +25,10 @@ services:
     ports: !reset []
     # proxy-mode: percaya X-Forwarded-* dari Caddy (URL https & IP asli di log). Satu database, tanpa pengelola DB.
     command: ["odoo", "--proxy-mode", "--no-database-list", "--db-filter=^${ODOO_DB:-layes_fase1}$$"]
+    volumes:
+      # Konfigurasi produksi (admin_passwd, db_password) di luar git: repo publik, dan deploy.sh menolak server
+      # yang mengubah file yang dilacak git. Buat dari config/odoo.conf, lihat deploy/README.md.
+      - ./config/odoo.prod.conf:/etc/odoo/odoo.conf:ro
 
 volumes:
   caddy-data:
