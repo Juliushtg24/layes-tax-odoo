@@ -71,10 +71,18 @@ if [ ! -f .env ]; then
   PGPASS="$(openssl rand -hex 24)"; MASTER="$(openssl rand -hex 24)"
   # Dikutip: deploy.sh mem-source .env dengan bash
   ROBOTS='""'; [ "$STAGE" = staging ] && ROBOTS='"noindex, nofollow"'
-  sed -e "s|^DOMAIN=.*|DOMAIN=$DOMAIN|" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PGPASS|" \
-      -e "s|^ROBOTS_TAG=.*|ROBOTS_TAG=$ROBOTS|" .env.example > .env
-  sed -e "s|^admin_passwd = .*|admin_passwd = $MASTER|" -e "s|^db_password = .*|db_password = $PGPASS|" \
-      config/odoo.conf > config/odoo.prod.conf
+  # Ganti baris yang ada, atau tambahkan bila .env.example di commit yang di-clone belum punya kuncinya.
+  set_kv() { # file kunci nilai pemisah
+    if grep -q "^$2\s*$4" "$1"; then sed -i "s|^$2\s*$4.*|$2$4$3|" "$1"; else echo "$2$4$3" >> "$1"; fi
+  }
+  cp .env.example .env
+  set_kv .env DOMAIN "$DOMAIN" "="
+  set_kv .env ODOO_DB "${ODOO_DB:-layes_fase1}" "="
+  set_kv .env POSTGRES_PASSWORD "$PGPASS" "="
+  set_kv .env ROBOTS_TAG "$ROBOTS" "="
+  cp config/odoo.conf config/odoo.prod.conf
+  set_kv config/odoo.prod.conf admin_passwd "$MASTER" " = "
+  set_kv config/odoo.prod.conf db_password "$PGPASS" " = "
   chown "$DEPLOY_USER:" .env config/odoo.prod.conf && chmod 600 .env config/odoo.prod.conf
   echo "   master password Odoo disimpan di $APP_DIR/layes-tax/config/odoo.prod.conf (admin_passwd)"
 else
