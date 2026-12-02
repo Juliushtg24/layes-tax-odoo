@@ -9,3 +9,4 @@ access_ai_log_user,access.ai.log.user,l10n_id_layes.ai.log,account.group_account
 ai_log_own_rule,Log AI: staf membaca log miliknya,l10n_id_layes.ai.log,account.group_account_user,r,"[('user_id', '=', user.id)]"
 ai_log_manager_rule,Log AI: Accounting Administrator membaca semua,l10n_id_layes.ai.log,account.group_account_manager,r,"[(1, '=', 1)]"
 ai_log_company_rule,Log AI multi-company,l10n_id_layes.ai.log,,crud,"[('company_id', 'in', company_ids)]"
+access_service_user,access.service.user,l10n_id_layes.service,base.group_user,r,

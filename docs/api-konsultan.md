@@ -22,7 +22,7 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | Method & path | Parameter | Isi |
 |---|---|---|
 | `GET /me` | | user, `rights` {read, edit, manage, payroll}, `ai` (asisten AI aktif di server), `ai_provider` ("Anthropic" / "OpenAI" / null), daftar klien |
-| `GET /clients` | `period` (default bulan lalu) | Dashboard semua klien: NPWP, PKP, lock date, jumlah entri draft, entri terakhir, `obligations` |
+| `GET /clients` | `period` (default bulan lalu), `all` | Dashboard semua klien: NPWP, PKP, lock date, jumlah entri draft, entri terakhir, `obligations`. Hanya klien dengan layanan Pajak masa kecuali `all=1`; `hidden` = jumlah yang disaring |
 | `GET {c}` | `period`, `year` | Kartu klien + `position` (kas, piutang, hutang hari ini) + `monthly` (pendapatan, biaya, laba per bulan) |
 | `GET {c}/tax/ppn` | `year` | Per bulan: keluaran, masukan, lebih bayar masuk (`carry_in`) / dibawa (`carry_out`), kurang bayar (`payable`), status setor |
 | `GET {c}/tax/pph21` | `year` | Per bulan: PPh 21 di buku besar; bila boleh lihat gaji: jumlah karyawan, bruto, PPh 21 slip |
@@ -92,6 +92,14 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `PATCH {c}/taxes/{id}` | `{tax_object_code}` (NN-NNN-NN) | Kode objek pajak Coretax pajak PPh (Accounting Administrator) |
 | `GET {c}/ppn-recon` | `period` | PPN buku besar (keluaran/masukan, dari faktur vs jurnal lain) + temuan: jurnal manual, beda masa tanggal faktur, belum XML e-Faktur, tagihan tanpa nomor faktur / pemasok tanpa NPWP, PPN Masukan lewat 3 masa |
 | `POST {c}/ppn-recon/coretax` | `{period, side (keluaran/masukan), file{name, data}}` (XLSX/CSV ≤ 5 MB) | Cocokkan daftar faktur Coretax dengan dokumen Odoo masa itu: cocok, PPN berbeda, hanya di Odoo, hanya di Coretax. Berkas tidak disimpan |
+| `GET /client-profiles` | `status` (active/archived/all), `q` | Kelola klien ([prd-klien.md](prd-klien.md)): klien di Allowed Companies termasuk yang diarsipkan, profil ringkas + `issues` (data belum lengkap) + `counts` + `can_create` |
+| `GET /client-form-options` | | Bentuk usaha, bidang, layanan (`selectable`; payroll tidak bisa dipilih), provinsi, staf (hanya untuk Accounting Administrator), nilai bawaan wizard |
+| `POST /clients/check` | `{name?, vat?, exclude_id?}` | `name_taken`, `vat_matches` (klien lain dengan NPWP sama; nama disembunyikan bila tidak boleh dibuka). Accounting Administrator |
+| `POST /clients` | profil + `{banks: [{bank_name, account_number, holder_name?}], staff_ids}` | Wizard klien baru, satu transaksi: company (sudo) + bagan akun `id_layes` + profil + rekening + akses staf → `{id}`. Accounting Administrator. Nama unik (422), NPWP 15/16 angka, logo PNG/JPG ≤ 1 MB base64 |
+| `GET {c}/profile` · `PATCH` | body: field profil yang diubah (`name, legal_form, business_type, klu, vat, tku_branch, pkp, pkp_number, pkp_date, kpp, street, street2, city, state_id, zip, phone, email, books_start, fiscal_year_end_month/day, filing_since (YYYY-MM), services, manager_id, logo, contacts`) | Profil lengkap (juga untuk klien diarsipkan, hanya-baca). `contacts` dikirim sebagai daftar lengkap; kontak yang tidak ada lagi diarsipkan. Payroll tetap seperti sebelumnya |
+| `PUT {c}/staff` | `{user_ids, manager_id?}` | Staf yang boleh membuka klien (hanya company ini yang ditambah/dilepas dari user; pemanggil selalu tetap; company default user tidak bisa dilepas → 422) |
+| `POST {c}/bank-accounts` · `PATCH {c}/bank-accounts/{journal_id}` | `{bank_name, account_number, holder_name?}` · `{…, active?}` | Rekening baru memakai ulang jurnal bank templat kosong (MDR1/MDR2/BNI) atau membuat jurnal `BNKn` + akun 105xx-00 (kategori Neraca bank). Nama jurnal & akun = bank + 4 angka terakhir |
+| `POST {c}/archive` · `POST {c}/restore` | `{}` | Arsip / aktifkan lagi. Company default user aktif → 422. Klien diarsipkan hilang dari `/me`, dashboard, dan endpoint `{c}` lain (404) |
 
 ### Status kewajiban (`obligations[].status`)
 
@@ -122,6 +130,12 @@ docker compose run -T --rm odoo odoo shell -d layes_fase1 --no-http < scripts/se
 ```
 
 `scripts/seed_consultant_v2.py` menambah: 5 karyawan + gaji Jan–Nov 2026 (THR Maret) di WM Company dengan setoran PPh 21 tiap bulan kecuali masa terakhir (komponen gaji Layes memakai akun company itu), 3 aset per klien PT Bangun Karya Teknik & PT Sinar Niaga Abadi (satu tanpa kelompok fiskal), SPT Masa Jan–Okt ditandai dilapor untuk 3 klien demo kecuali masa yang memang belum disetor, dan catatan tim. Backup sebelumnya: `.backup/layes_fase1-pre-consultant-v2.dump`.
+
+`scripts/seed_client_profiles.py` (lewat API, boleh diulang) mengisi profil fiktif keempat klien untuk menu Kelola klien: bentuk & bidang usaha, alamat, kontak PIC (`.test`, `0812-0000-xxxx`), nomor pengukuhan PKP, mulai pembukuan, dipantau sejak (kecuali WM Company), penanggung jawab, dan rekening Mandiri di jurnal MDR1. Backup sebelumnya: `.backup/layes_fase1-pre-client-profiles.dump`.
+
+```
+docker compose exec -T odoo python3 - layes_fase1 admin admin < scripts/seed_client_profiles.py
+```
 
 ## Uji
 

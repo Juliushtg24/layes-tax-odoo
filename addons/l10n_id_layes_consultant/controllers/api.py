@@ -382,18 +382,24 @@ class ConsultantApi(http.Controller):
             'rights': _rights(user),
             'ai': bool(provider),
             'ai_provider': PROVIDER_LABELS.get(provider),
-            'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or ''} for c in user.company_ids.sorted('name')],
+            'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or '', 'services': c._l10n_id_layes_services()}
+                        for c in user.company_ids.sorted('name')],
         }
 
     @http.route(API + '/clients', type='json2', auth='user', methods=['GET'], readonly=True)
     def clients(self):
-        """Dashboard semua klien: status kewajiban pajak untuk masa ?period=YYYY-MM (default bulan lalu)."""
+        """Dashboard semua klien: status kewajiban pajak untuk masa ?period=YYYY-MM (default bulan lalu).
+        Hanya klien dengan layanan "Pajak masa" kecuali ?all=1 (docs/prd-klien.md K5); `hidden` = jumlah yang disaring."""
         start, end = _period(request.env)
+        show_all = _arg('all') in ('1', 'true')
+        companies = request.env.user.company_ids.sorted('name')
+        shown = companies if show_all else companies.filtered(lambda c: 'tax' in c._l10n_id_layes_services())
         rows = []
-        for company in request.env.user.company_ids.sorted('name'):
+        for company in shown:
             env, company = _client(company.id)
             rows.append(_client_card(env, company, start, end))
-        return {'period': start.strftime('%Y-%m'), 'today': _today(request.env), 'clients': rows}
+        return {'period': start.strftime('%Y-%m'), 'today': _today(request.env), 'clients': rows,
+                'hidden': len(companies - shown)}
 
     @http.route(CLIENT, type='json2', auth='user', methods=['GET'], readonly=True)
     def client(self, client_id):

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Indonesia - Akuntansi Layes: API Konsultan',
-    'version': '20.0.1.10.0',
+    'version': '20.0.1.11.0',
     'category': 'Accounting/Localizations',
     'countries': ['id'],
     'summary': 'JSON API untuk frontend konsultan pajak multi-klien (satu company = satu klien)',
@@ -32,7 +32,7 @@ Lihat docs/api-konsultan.md.
     'author': 'Layes',
     'license': 'LGPL-3',
     'depends': ['l10n_id_layes', 'resource'],  # resource: hari libur untuk menggeser tenggat pajak
-    'data': ['security/ir.access.csv'],
+    'data': ['security/ir.access.csv', 'data/service_data.xml'],
     'installable': True,
     'application': False,
 }

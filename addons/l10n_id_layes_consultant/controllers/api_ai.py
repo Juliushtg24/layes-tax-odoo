@@ -411,6 +411,15 @@ def check_draft(body, facts):
     return list(dict.fromkeys(warnings))
 
 
+def _reminder_contact(company):
+    """Tujuan pengingat: kontak PIC utama klien (docs/prd-klien.md), selain itu telepon/email kantor."""
+    pic = company.partner_id.sudo().child_ids.filtered(
+        lambda p: p.active and p.type == 'contact' and p.l10n_id_layes_pic_primary)[:1]
+    phone = pic.phone or company.phone
+    return {'name': pic.name or None, 'email': pic.email or company.email or None, 'phone': phone or None,
+            'whatsapp': _wa_number(phone)}
+
+
 def _wa_number(phone):
     digits = re.sub(r'\D', '', phone or '')
     if digits.startswith('0'):
@@ -707,8 +716,7 @@ class ConsultantAiApi(http.Controller):
             }
         return {
             **run.result,
-            'contact': {'email': company.email or None, 'phone': company.phone or None,
-                        'whatsapp': _wa_number(company.phone)},
+            'contact': _reminder_contact(company),
             'model': run.meta['model'],
             'usage': run.usage_after(),
         }
