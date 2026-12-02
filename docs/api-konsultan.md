@@ -59,6 +59,13 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `GET {c}/payroll/export` | `year` | Excel rekap 1721-A1 |
 | `GET {c}/documents` | `state` (draft/posted/all), `type` (out_invoice,in_invoice,...), `q`, `date_from`, `date_to`, `limit` (≤ 200), `offset` | Daftar dokumen terbaru dulu + `counts` draft/posted + `url` ke web client Odoo |
 | `POST {c}/documents/{id}/post` · `POST {c}/documents/{id}/draft` | body `{}` | Posting draft / kembalikan ke draft (Bookkeeper, tanpa sudo: tanggal kunci & field wajib Odoo → 422). Dokumen yang sudah ada pembayarannya tidak bisa dikembalikan ke draft dari sini (422). Respons = satu baris dokumen |
+| `GET {c}/efaktur` · `POST {c}/efaktur` | `period`; POST body `{invoice_ids}` | Faktur keluaran ber-PPN masa + kendala per faktur + dokumen XML; POST membuat XML Coretax lewat modul Odoo `l10n_id_efaktur_coretax` (Bookkeeper; validasi Odoo → 422). Lihat [prd-coretax.md](prd-coretax.md) |
+| `GET {c}/efaktur/documents/{id}/xml` · `DELETE {c}/efaktur/documents/{id}` | – | Unduh XML e-Faktur / hapus dokumen XML (faktur bisa dibuat ulang) |
+| `GET {c}/bupot` | `period` | Calon bukti potong BPPU (PPh 23/4(2) dari tagihan pembelian) dan BPMP (slip gaji, butuh grup HR) + kendala + KOP per pajak |
+| `GET {c}/bupot/export` | `period`, `kind` (bpu/bpmp) | XML impor Coretax `BpuBulk` / `MmPayrollBulk`; 422 bila masih ada kendala |
+| `PATCH {c}/taxes/{id}` | `{tax_object_code}` (NN-NNN-NN) | Kode objek pajak Coretax pajak PPh (Accounting Administrator) |
+| `GET {c}/ppn-recon` | `period` | PPN buku besar (keluaran/masukan, dari faktur vs jurnal lain) + temuan: jurnal manual, beda masa tanggal faktur, belum XML e-Faktur, tagihan tanpa nomor faktur / pemasok tanpa NPWP, PPN Masukan lewat 3 masa |
+| `POST {c}/ppn-recon/coretax` | `{period, side (keluaran/masukan), file{name, data}}` (XLSX/CSV ≤ 5 MB) | Cocokkan daftar faktur Coretax dengan dokumen Odoo masa itu: cocok, PPN berbeda, hanya di Odoo, hanya di Coretax. Berkas tidak disimpan |
 
 ### Status kewajiban (`obligations[].status`)
 

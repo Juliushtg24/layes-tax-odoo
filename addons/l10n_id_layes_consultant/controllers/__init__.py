@@ -3,3 +3,4 @@ from . import api
 from . import api_books
 from . import api_work
 from . import api_ai
+from . import api_coretax
