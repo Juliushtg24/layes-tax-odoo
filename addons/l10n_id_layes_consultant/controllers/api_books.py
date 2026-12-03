@@ -203,7 +203,20 @@ def _type_domain(types):
     return ['|'] * (len(leaves) - 1) + [term for leaf in leaves for term in leaf]
 
 
+def _cash_flow(move):
+    """(masuk, keluar) dari baris kas/bank. Pindah antar kas mengisi keduanya. Pembayaran yang masih lewat akun
+    perantara (belum menyentuh akun kas) memakai arah pembayarannya."""
+    if move.move_type != 'entry' or move.journal_id.type not in CASH_JOURNALS:
+        return None, None
+    cash = move.line_ids.filtered(lambda line: line.account_id.account_type == 'asset_cash')
+    payment = move.origin_payment_id
+    if not cash and payment:
+        return (move.amount_total, 0.0) if payment.payment_type == 'inbound' else (0.0, move.amount_total)
+    return sum(cash.mapped('debit')), sum(cash.mapped('credit'))
+
+
 def _document(m):
+    cash_in, cash_out = _cash_flow(m)
     return {
         'id': m.id, 'name': m.name if m.name and m.name != '/' else 'Draft', 'date': m.date,
         'move_type': m.move_type, 'type_label': move_type_label(m),
@@ -211,6 +224,9 @@ def _document(m):
         'state': m.state, 'payment_state': m.payment_state if m.is_invoice(include_receipts=True) else None,
         'due_date': m.invoice_date_due or None, 'amount': m.amount_total,
         'residual': m.amount_residual if m.is_invoice(include_receipts=True) else None,
+        'cash_in': cash_in, 'cash_out': cash_out,
+        # jurnal pembayaran / mutasi bank: dikembalikan ke draft lewat pembayarannya, bukan dari daftar
+        'generated': bool(m.origin_payment_id or m.statement_line_id),
         'url': f'/odoo/account.move/{m.id}',
     }
 
@@ -343,13 +359,12 @@ class ConsultantBooksApi(http.Controller):
     @http.route(CLIENT + '/documents', type='json2', auth='user', methods=['GET'], readonly=True)
     def documents(self, client_id):
         """Dokumen akuntansi ?state=draft|posted|all&type=out_invoice,entry,cash,...&q=&date_from=&date_to=
-        &limit=&offset=, terbaru dulu. Posting/draft lewat document_action; pengeditan isi tetap di Odoo (url)."""
+        &limit=&offset=, terbaru dulu. `counts` memakai filter yang sama kecuali state. Posting/draft lewat document_action; pengeditan isi tetap di Odoo (url)."""
         env, company = _client(client_id)
         state = _arg('state', 'all')
         if state not in ('draft', 'posted', 'all'):
             raise BadRequest('state harus draft, posted atau all')
-        domain = [('company_id', '=', company.id)]
-        domain.append(('state', '=', state) if state != 'all' else ('state', 'in', ('draft', 'posted')))
+        domain = [('company_id', '=', company.id), ('state', 'in', ('draft', 'posted'))]
         types = [t for t in (_arg('type') or '').split(',') if t]
         if any(t not in MOVE_TYPES and t != 'cash' for t in types):
             raise BadRequest('type tidak dikenal')
@@ -365,9 +380,10 @@ class ConsultantBooksApi(http.Controller):
         limit = min(max(_int('limit', 50), 1), DOCUMENT_LIMIT_MAX)
         offset = max(_int('offset', 0), 0)
         Move = env['account.move']
+        counts = dict(Move._read_group(domain, ['state'], ['__count']))
+        if state != 'all':
+            domain.append(('state', '=', state))
         moves = Move.search(domain, order='date desc, id desc', limit=limit, offset=offset)
-        counts = dict(Move._read_group([('company_id', '=', company.id), ('state', 'in', ('draft', 'posted'))],
-                                       ['state'], ['__count']))
         return {
             'total': Move.search_count(domain), 'limit': limit, 'offset': offset,
             'counts': {'draft': counts.get('draft', 0), 'posted': counts.get('posted', 0)},
