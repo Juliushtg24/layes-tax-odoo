@@ -35,6 +35,16 @@ class ResCompany(models.Model):
     l10n_id_pkp_date = fields.Date(string='Tanggal Pengukuhan PKP')
     l10n_id_layes_legal_form = fields.Selection(LEGAL_FORMS, string='Bentuk Usaha')
     l10n_id_layes_business_type = fields.Selection(BUSINESS_TYPES, string='Bidang Usaha')
+    # AR = Account Representative di KPP klien
+    l10n_id_layes_kpp_phone = fields.Char(string='Help Desk KPP')
+    l10n_id_layes_ar_name = fields.Char(string='Nama AR')
+    l10n_id_layes_ar_phone = fields.Char(string='Nomor AR')
+    l10n_id_layes_ar_email = fields.Char(string='Email AR')
+    l10n_id_layes_director_name = fields.Char(string='Nama Direktur', groups='account.group_account_user')
+    l10n_id_layes_director_nik = fields.Char(string='NIK Direktur', groups='account.group_account_user')
+    l10n_id_layes_books_mode = fields.Selection(
+        [('app', 'Dijurnal di aplikasi'), ('import', 'Impor data klien')], string='Cara Pembukuan', required=True,
+        default='app')
     l10n_id_layes_klu = fields.Char(string='KLU', size=5, help='Kode Klasifikasi Lapangan Usaha (5 angka).')
     l10n_id_layes_service_ids = fields.Many2many(
         'l10n_id_layes.service', 'l10n_id_layes_company_service_rel', 'company_id', 'service_id',
@@ -59,3 +69,6 @@ class ResPartner(models.Model):
     l10n_id_layes_pic_primary = fields.Boolean(
         string='PIC Utama Klien',
         help='Kontak utama klien Layes: tujuan draf pengingat WhatsApp/email.')
+    l10n_id_layes_vault_access = fields.Boolean(
+        string='Boleh Membuka Akun & Login', groups='account.group_account_manager',
+        help='Direktur / PIC terpercaya: lewat login portal bisa melihat akun dan password perusahaannya sendiri.')

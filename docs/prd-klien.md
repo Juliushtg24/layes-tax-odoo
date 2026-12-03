@@ -118,8 +118,8 @@ Kartu-kartu, masing-masing punya mode baca dan tombol **Ubah** yang membuka form
    email, satu ditandai *utama*).
 3. **Pembukuan**: mulai pembukuan (tanggal saldo awal), akhir tahun buku, lapor SPT dipantau sejak, tutup buku
    (baca saja, tautan ke dialog tutup buku yang ada).
-4. **Rekening bank**: daftar jurnal bank (bank, no. rekening, atas nama, kode jurnal). Rekening bisa ditambah dan
-   namanya diubah. Rekening yang sudah punya transaksi tidak bisa dihapus, hanya dinonaktifkan.
+4. **KPP & AR**, **Akun & login**, **Dokumen perusahaan** (CRF tim akuntansi, 3 Des 2026). Kartu rekening bank dihapus dari
+   profil atas permintaan yang sama; jurnal bank diatur di Odoo.
 5. **Layanan & staf**: layanan yang diambil (§6.3), penanggung jawab, staf yang punya akses.
 6. **Status**: Aktif/Diarsipkan, tanggal dibuat, oleh siapa. Tombol **Arsipkan klien** / **Aktifkan lagi**.
 

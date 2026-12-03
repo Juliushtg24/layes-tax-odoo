@@ -100,10 +100,23 @@ Frontend dan Odoo harus satu origin agar cookie terkirim. Saat pengembangan, pro
 | `PUT {c}/staff` | `{user_ids, manager_id?}` | Staf yang boleh membuka klien (hanya company ini yang ditambah/dilepas dari user; pemanggil selalu tetap; company default user tidak bisa dilepas → 422) |
 | `POST {c}/bank-accounts` · `PATCH {c}/bank-accounts/{journal_id}` | `{bank_name, account_number, holder_name?}` · `{…, active?}` | Rekening baru memakai ulang jurnal bank templat kosong (MDR1/MDR2/BNI) atau membuat jurnal `BNKn` + akun 105xx-00 (kategori Neraca bank). Nama jurnal & akun = bank + 4 angka terakhir |
 | `POST {c}/archive` · `POST {c}/restore` | `{}` | Arsip / aktifkan lagi. Company default user aktif → 422. Klien diarsipkan hilang dari `/me`, dashboard, dan endpoint `{c}` lain (404) |
+| `GET {c}/tax-plan` · `PUT` | `period` · `{period, codes, once}` | Pajak yang ditangani klien. `once` = hanya masa itu; selain itu berlaku mulai masa itu. Pajak akhir tahun (PPh 22, 15, 26) dari daftar tetap hanya muncul di masa terakhir tahun buku |
+| `GET {c}/company-documents` · `POST` · `DELETE …/{id}` · `GET …/{id}/file` | `{kind, attachment}` (PDF/PNG/JPG ≤ 10 MB) | Akta, NIB, dan dokumen perusahaan lain. Bookkeeper |
+| `GET {c}/logins` · `POST` · `PATCH/DELETE …/{id}` | `{kind, name, login?, url?, note?, password?}` | NIK direktur + akun klien tanpa password. Bookkeeper; direktur/PIC terpercaya boleh `GET` |
+| `POST {c}/logins/{id}/reveal` | `{}` | Password satu akun; dicatat siapa dan kapan |
+| `PATCH {c}/director` | `{name, nik}` | Nama & NIK PIC/direktur (16 angka). Bookkeeper |
+| `POST {c}/contacts/{id}/invite` | `{}` | Tautan buat password untuk kontak dengan `vault_access` → `{url, login}`. Accounting Administrator |
+| `POST {c}/balance-import/read` | `{file}` | AI membaca neraca saldo dan mengusulkan akun; tidak menyimpan |
+| `POST {c}/balance-import` | `{date, lines: [{account_id, debit, credit}]}` | Jurnal draft berisi **selisih** terhadap saldo terposting → `{move_id}` |
+
+Login portal (direktur/PIC klien) hanya bisa memakai `/me`, `{c}/logins` dan `reveal` untuk perusahaannya sendiri; semua
+endpoint lain menjawab 403/404. Password dienkripsi dengan `LAYES_VAULT_KEY`: cadangkan kuncinya terpisah dari database dan
+jangan diganti, karena password lama tidak bisa dibuka dengan kunci lain.
 
 ### Status kewajiban (`obligations[].status`)
 
-Per kewajiban PPN, PPh 21, PPh 23, PPh 4(2) untuk masa yang dipilih:
+Per pajak yang ditangani klien di masa yang dipilih. `manual: true` = setoran dicatat staf (klien mode impor, atau pajak
+tanpa akun di bagan akun), nominalnya 0. `pay_only: true` = cukup disetor, tanpa SPT Masa (PPh 25, PPh Final):
 
 - **Terutang** (`amount`) = kredit akun hutang pajak selama masa (PPN: keluaran − masukan).
 - **Sisa** (`outstanding`) = semua kredit s.d. akhir masa − semua setoran/kompensasi (debit) s.d. hari ini. `arrears` = bagian sisa dari masa sebelumnya.

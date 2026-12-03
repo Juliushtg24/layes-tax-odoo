@@ -82,6 +82,7 @@ main() {
     set_kv .env ODOO_DB "${ODOO_DB:-layes_fase1}" "="
     set_kv .env POSTGRES_PASSWORD "$PGPASS" "="
     set_kv .env ROBOTS_TAG "$ROBOTS" "="
+    set_kv .env LAYES_VAULT_KEY "$(openssl rand -hex 32)" "="
     cp config/odoo.conf config/odoo.prod.conf
     set_kv config/odoo.prod.conf admin_passwd "$MASTER" " = "
     set_kv config/odoo.prod.conf db_password "$PGPASS" " = "

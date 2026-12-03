@@ -23,6 +23,8 @@ internet ──443──> caddy ──┬── /, /klien/*, /riwayat-ai, /asset
 3. Rahasia server ada di luar git (repo ini publik; `deploy.sh` menolak server yang mengubah file yang dilacak git):
    `layes-tax/.env` (`DOMAIN`, `ODOO_DB`, `POSTGRES_PASSWORD`, kunci AI) dan `layes-tax/config/odoo.prod.conf`
    (`admin_passwd` = master password, `db_password` = `POSTGRES_PASSWORD`). Kunci AI diisi sendiri di `.env` bila dipakai.
+   `LAYES_VAULT_KEY` mengenkripsi password akun klien: cadangkan terpisah dari database dan jangan diganti. Server yang dibuat
+   sebelum kunci ini ada: `echo "LAYES_VAULT_KEY=$(openssl rand -hex 32)" >> .env`, lalu deploy ulang.
 4. Pulihkan database (atau buat baru lalu pasang modul `l10n_id_layes_consultant`):
    ```bash
    cd /opt/layes/layes-tax
