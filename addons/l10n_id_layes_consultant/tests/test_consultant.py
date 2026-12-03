@@ -162,6 +162,28 @@ class TestConsultantApi(HttpCase):
         pinned = self.send('PATCH', f'/notes/{note["id"]}', {'pinned': True})
         self.assertTrue(pinned.json()['pinned'])  # semat boleh siapa saja yang bisa menulis
 
+    def test_document_list_separates_cash_from_journal(self):
+        Move = self.env['account.move'].with_company(self.company)
+        Journal = self.env['account.journal'].with_company(self.company)
+        ids = {}
+        for kind in ('bank', 'general'):
+            journal = Journal.create({'name': f'Uji {kind}', 'code': f'U{kind[:3].upper()}', 'type': kind,
+                                      'company_id': self.company.id})
+            ids[kind] = Move.create({'move_type': 'entry', 'journal_id': journal.id, 'date': date(2025, 6, 10),
+                                     'ref': 'UJI-JENIS'}).id
+
+        def listed(types):
+            res = self.url_open(f'{self.url}/documents?q=UJI-JENIS&type={types}')
+            self.assertEqual(res.status_code, 200, res.text)
+            return {d['id']: (d['type_label'], d['journal_type']) for d in res.json()['documents']}
+
+        cash, entry = {ids['bank']: ('Kas & bank', 'bank')}, {ids['general']: ('Jurnal', 'general')}
+        self.assertEqual(listed('cash'), cash)
+        self.assertEqual(listed('entry'), entry)
+        self.assertEqual(listed('cash,entry,out_invoice'), {**cash, **entry})
+        self.assertEqual(listed(''), {**cash, **entry})
+        self.assertEqual(self.url_open(f'{self.url}/documents?type=bukan').status_code, 400)
+
     def test_document_post_and_reset(self):
         Move = self.env['account.move'].with_company(self.company)
         partner = self.env['res.partner'].create({'name': 'Mitra Uji Posting'})

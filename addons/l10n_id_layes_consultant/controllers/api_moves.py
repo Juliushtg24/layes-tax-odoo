@@ -13,7 +13,7 @@ from odoo.exceptions import UserError
 from odoo.http import request
 
 from .api import CLIENT, _client, _require_json
-from .api_books import MOVE_TYPES
+from .api_books import move_type_label
 from .api_master import _partner_domain, system_journals
 from .api_work import _check_fields, _to_date
 
@@ -202,7 +202,7 @@ def _detail(move):
     generated = move.origin_payment_id or move.statement_line_id
     return {
         'id': move.id, 'name': move.name if move.name and move.name != '/' else None, 'move_type': move.move_type,
-        'type_label': MOVE_TYPES.get(move.move_type, move.move_type), 'state': move.state,
+        'type_label': move_type_label(move), 'state': move.state,
         'journal': _ref(move.journal_id, 'name', 'code', 'type'), 'partner': _ref(move.partner_id, 'name'),
         'date': move.date, 'invoice_date': move.invoice_date or None, 'invoice_date_due': move.invoice_date_due or None,
         'ref': move.ref or '', 'narration': move.narration and str(move.narration) or '',
