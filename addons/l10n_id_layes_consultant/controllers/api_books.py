@@ -23,6 +23,8 @@ MOVE_TYPES = {
     'in_refund': 'Retur pembelian', 'entry': 'Jurnal', 'out_receipt': 'Kuitansi penjualan',
     'in_receipt': 'Kuitansi pembelian',
 }
+# Entri di jurnal ini = pembayaran & mutasi kas/bank: jenis "cash" (Kas & bank), dipisah dari "entry" (Jurnal)
+CASH_JOURNALS = ('bank', 'cash', 'credit')
 DOCUMENT_LIMIT_MAX = 200
 
 
@@ -183,11 +185,29 @@ def _aging_kind():
     return kind
 
 
+def move_type_label(move):
+    if move.move_type == 'entry' and move.journal_id.type in CASH_JOURNALS:
+        return 'Kas & bank'
+    return MOVE_TYPES.get(move.move_type, move.move_type)
+
+
+def _type_domain(types):
+    """Domain ATAU untuk filter jenis dokumen; 'cash' dan 'entry' sama-sama move_type entry, dibedakan jurnalnya."""
+    leaves = []
+    for t in types:
+        if t in ('cash', 'entry'):
+            leaves.append(['&', ('move_type', '=', 'entry'),
+                           ('journal_id.type', 'in' if t == 'cash' else 'not in', CASH_JOURNALS)])
+        else:
+            leaves.append([('move_type', '=', t)])
+    return ['|'] * (len(leaves) - 1) + [term for leaf in leaves for term in leaf]
+
+
 def _document(m):
     return {
         'id': m.id, 'name': m.name if m.name and m.name != '/' else 'Draft', 'date': m.date,
-        'move_type': m.move_type, 'type_label': MOVE_TYPES.get(m.move_type, m.move_type),
-        'journal': m.journal_id.name, 'partner': m.partner_id.name or '', 'ref': m.ref or '',
+        'move_type': m.move_type, 'type_label': move_type_label(m),
+        'journal': m.journal_id.name, 'journal_type': m.journal_id.type, 'partner': m.partner_id.name or '', 'ref': m.ref or '',
         'state': m.state, 'payment_state': m.payment_state if m.is_invoice(include_receipts=True) else None,
         'due_date': m.invoice_date_due or None, 'amount': m.amount_total,
         'residual': m.amount_residual if m.is_invoice(include_receipts=True) else None,
@@ -322,7 +342,7 @@ class ConsultantBooksApi(http.Controller):
     # -- Dokumen -----------------------------------------------------------
     @http.route(CLIENT + '/documents', type='json2', auth='user', methods=['GET'], readonly=True)
     def documents(self, client_id):
-        """Dokumen akuntansi ?state=draft|posted|all&type=out_invoice,in_invoice,...&q=&date_from=&date_to=
+        """Dokumen akuntansi ?state=draft|posted|all&type=out_invoice,entry,cash,...&q=&date_from=&date_to=
         &limit=&offset=, terbaru dulu. Posting/draft lewat document_action; pengeditan isi tetap di Odoo (url)."""
         env, company = _client(client_id)
         state = _arg('state', 'all')
@@ -331,10 +351,10 @@ class ConsultantBooksApi(http.Controller):
         domain = [('company_id', '=', company.id)]
         domain.append(('state', '=', state) if state != 'all' else ('state', 'in', ('draft', 'posted')))
         types = [t for t in (_arg('type') or '').split(',') if t]
-        if any(t not in MOVE_TYPES for t in types):
+        if any(t not in MOVE_TYPES and t != 'cash' for t in types):
             raise BadRequest('type tidak dikenal')
         if types:
-            domain.append(('move_type', 'in', types))
+            domain += _type_domain(types)
         if search := _arg('q'):
             domain += ['|', '|', ('name', 'ilike', search), ('ref', 'ilike', search),
                        ('partner_id.name', 'ilike', search)]
