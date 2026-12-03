@@ -29,6 +29,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
+      # Enkripsi password akun klien. Kosong = password tidak bisa disimpan. Jangan diganti setelah dipakai.
+      LAYES_VAULT_KEY: ${LAYES_VAULT_KEY:-}
     volumes:
       - odoo-web-data-20:/var/lib/odoo
       - ./config:/etc/odoo

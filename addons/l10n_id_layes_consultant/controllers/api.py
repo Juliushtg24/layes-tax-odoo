@@ -12,7 +12,7 @@ from datetime import UTC, date, timedelta
 from zoneinfo import ZoneInfo
 
 from dateutil.relativedelta import relativedelta
-from werkzeug.exceptions import BadRequest, NotFound, UnsupportedMediaType
+from werkzeug.exceptions import BadRequest, Forbidden, NotFound, UnsupportedMediaType
 
 from odoo import Command, fields, http
 from odoo.exceptions import UserError
@@ -21,10 +21,13 @@ from odoo.http.stream import content_disposition
 
 from odoo.addons.l10n_id_layes.wizard.financial_report import BULAN, REPORT_TYPES, TAX_CREDIT_ACCOUNTS
 
+from ..models.consultant import ANNUAL_CODE
+
 API = '/layes/api/v1'
 CLIENT = API + '/clients/<int:client_id>'
 
 # Kewajiban pajak masa: (kode, label, akun hutang, tanggal setor, tanggal lapor); 'eom' = akhir bulan berikutnya.
+# Akun None = tidak dihitung dari buku besar: status setor mengikuti yang dicatat staf.
 # PMK 81/2024: setor PPh potong/pungut tgl 15 dan PPN akhir bulan berikutnya; lapor SPT Masa PPh tgl 20 dan
 # SPT Masa PPN akhir bulan berikutnya. Tenggat pada Sabtu, Minggu, libur nasional atau cuti bersama bergeser ke hari
 # kerja berikutnya. Konfirmasi ke konsultan pajak.
@@ -33,7 +36,15 @@ OBLIGATIONS = [
     ('pph21', 'PPh 21', '22000-00', 15, 20),
     ('pph23', 'PPh 23', '22101-00', 15, 20),
     ('pph4_2', 'PPh 4(2)', '22105-00', 15, 20),
+    ('pph25', 'PPh 25', None, 15, 15),
+    ('pph_final', 'PPh Final UMKM', None, 15, 15),
+    ('pph22', 'PPh 22', '22106-00', 15, 20),
+    ('pph15', 'PPh 15', None, 15, 20),
+    ('pph26', 'PPh 26', '22107-00', 15, 20),
+    ('spt_tahunan', 'SPT Tahunan', None, 'annual', 'annual'),
 ]
+# Cukup disetor: setoran ber-NTPN dianggap sudah lapor, jadi tidak ada SPT Masa terpisah.
+PAY_ONLY = {'pph25', 'pph_final'}
 # PPN Masukan yang belum dikompensasikan ke PPN Keluaran mengurangi sisa PPN yang harus disetor.
 PPN_INPUT_ACCOUNT = '13604-00'
 # Libur nasional bertanggal tetap. Libur berpindah (Imlek, Idul Fitri, ...) dan cuti bersama dari SKB 3 Menteri diisi
@@ -107,8 +118,15 @@ def _require_json():
         raise UnsupportedMediaType('Gunakan Content-Type: application/json')
 
 
+def _require_staff(env):
+    """Login portal (direktur/PIC klien) punya company klien, tapi hanya boleh memakai endpoint akun & login."""
+    if not env.user.has_group('account.group_account_readonly'):
+        raise Forbidden('Halaman ini hanya untuk staf Layes.')
+
+
 def _client(client_id):
     """(env klien, company). 404 bila company tidak ada di Allowed Companies user."""
+    _require_staff(request.env)
     company = request.env.user.company_ids.filtered(lambda c: c.id == client_id)
     if not company:
         raise NotFound('Klien tidak ditemukan')
@@ -145,7 +163,10 @@ def _holidays(env, company, date_from, date_to):
 def _deadline(period_end, day, holidays):
     """Tenggat masa yang berakhir period_end, digeser ke hari kerja berikutnya (PMK 81/2024)."""
     first = period_end + relativedelta(days=1)
-    due = first + relativedelta(day=31) if day == 'eom' else first.replace(day=day)
+    return _workday(first + relativedelta(day=31) if day == 'eom' else first.replace(day=day), holidays)
+
+
+def _workday(due, holidays):
     while due.weekday() >= 5 or (due.month, due.day) in FIXED_HOLIDAYS or due in holidays:
         due += timedelta(days=1)
     return due
@@ -170,7 +191,63 @@ def _ppn_months(env, company, date_from, date_to):
     return result
 
 
-def _obligations(env, company, start, end, codes=None, holidays=None):
+def _month_end(start):
+    return start + relativedelta(months=1, days=-1)
+
+
+def _obligations(env, company, start, end, codes=None, holidays=None, carry_annual=True):
+    """Kewajiban masa [start, end]: codes, atau pajak yang ditangani untuk klien di masa itu. SPT Tahunan yang belum
+    dilapor ikut tampil di masa-masa berikutnya (carry_annual)."""
+    if codes is None:
+        codes = company._l10n_id_layes_tax_codes(start)
+        year_end = company._l10n_id_layes_year_end(start)
+        annual = ANNUAL_CODE in codes
+        codes = codes - {ANNUAL_CODE}
+        if annual and (start == year_end or carry_annual):
+            row = _annual_obligation(env, company, year_end)
+            # Lewat tenggat tetap tampil hanya bila lapornya dipantau; tanpa masa pantau, riwayat lama tidak ikut muncul.
+            tracked = row['report_status'] != 'terlambat' or company.l10n_id_layes_filing_since
+            if start == year_end or (not row['filing'] and row['report_status'] != 'luar' and tracked):
+                return _period_obligations(env, company, start, end, codes, holidays) + [row]
+    return _period_obligations(env, company, start, end, codes, holidays)
+
+
+def _annual_obligation(env, company, year_end):
+    """SPT Tahunan: badan 4 bulan, orang pribadi 3 bulan setelah tahun buku berakhir."""
+    end = _month_end(year_end)
+    months = 3 if company.l10n_id_layes_legal_form == 'perorangan' else 4
+    due = end + relativedelta(months=months, day=31)
+    due = _workday(due, _holidays(env, company, due, due + relativedelta(days=15)))
+    filing = env['l10n_id_layes.tax.filing'].search(
+        [('company_id', '=', company.id), ('period', '=', year_end), ('obligation', '=', ANNUAL_CODE)], limit=1)
+    return _manual_row(company, ANNUAL_CODE, 'SPT Tahunan', year_end, end, due, due, filing, _today(env))
+
+
+def _manual_row(company, code, label, start, end, due, report_due, filing, today):
+    """Kewajiban yang setorannya dicatat staf, bukan dihitung dari buku besar."""
+    since = company.l10n_id_layes_filing_since
+    pay_only = code in PAY_ONLY
+    if filing:
+        status = 'lunas' if pay_only or filing.payment_date or filing.ntpn else 'nihil'
+    elif since and start < since:
+        status = 'nihil'
+    elif today > due:
+        status = 'terlambat'
+    else:
+        status = 'segera' if today > end and (due - today).days <= DUE_SOON_DAYS else 'belum'
+    report = _report_status(filing, start, end, report_due, today, since)
+    return {
+        'code': code, 'label': label, 'period': start.strftime('%Y-%m'), 'account_code': '', 'manual': True,
+        'pay_only': pay_only, 'amount': 0.0, 'outstanding': 0.0, 'arrears': 0.0,
+        'pay_deadline': due, 'report_deadline': report_due,
+        'days_left': (due - today).days, 'status': status,
+        'report_days_left': (report_due - today).days,
+        'report_status': report if filing or not pay_only else 'luar',
+        'filing': _filing(filing),
+    }
+
+
+def _period_obligations(env, company, start, end, codes, holidays=None):
     """Status setor kewajiban masa [start, end].
 
     Terutang = kredit akun hutang pajak selama masa (PPN: keluaran - masukan). Sisa = semua kredit s.d. akhir masa -
@@ -181,9 +258,10 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
     today = _today(env)
     if holidays is None:
         holidays = _holidays(env, company, start, end + relativedelta(months=2))
-    specs = [o for o in OBLIGATIONS if not codes or o[0] in codes]
+    specs = [o for o in OBLIGATIONS if o[0] in codes]
+    ledger = company.l10n_id_layes_books_mode == 'app'  # data impor datang belakangan: buku besar bukan status setor
     with_ppn = any(o[0] == 'ppn' for o in specs)
-    accounts = _accounts_by_code(env, [o[2] for o in specs] + ([PPN_INPUT_ACCOUNT] if with_ppn else []))
+    accounts = _accounts_by_code(env, [o[2] for o in specs if o[2]] + ([PPN_INPUT_ACCOUNT] if with_ppn else []))
     ppn_input_account = accounts.pop(PPN_INPUT_ACCOUNT, None)
     filings = {f.obligation: f for f in env['l10n_id_layes.tax.filing'].search(
         [('company_id', '=', company.id), ('period', '=', start)])}
@@ -208,7 +286,9 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
     result = []
     for code, label, account_code, pay_day, report_day in specs:
         account = accounts.get(account_code)
-        if not account:  # klien memakai bagan akun lain
+        if not account or not ledger:
+            result.append(_manual_row(company, code, label, start, end, _deadline(end, pay_day, holidays),
+                                      _deadline(end, report_day, holidays), filings.get(code), today))
             continue
         accrued = in_period.get(account, 0.0)
         outstanding = credit_to_end.get(account, 0.0) - debit_to_today.get(account, 0.0)
@@ -229,7 +309,8 @@ def _obligations(env, company, start, end, codes=None, holidays=None):
         report_due = _deadline(end, report_day, holidays)
         filing = filings.get(code)
         row = {
-            'code': code, 'label': label, 'account_code': account_code,
+            'code': code, 'label': label, 'period': start.strftime('%Y-%m'), 'account_code': account_code,
+            'manual': False, 'pay_only': False,
             'amount': accrued,
             'outstanding': max(0.0, outstanding), 'arrears': arrears,
             'pay_deadline': due, 'report_deadline': report_due,
@@ -289,6 +370,7 @@ def _client_card(env, company, start, end):
         'vat': company.vat or '',
         'pkp': company.l10n_id_pkp,
         'kpp': company.l10n_id_kpp or '',
+        'books_mode': company.l10n_id_layes_books_mode,
         'currency': company.currency_id.name,
         'lock_date': company.fiscalyear_lock_date,
         'tax_lock_date': company.tax_lock_date,
@@ -375,14 +457,22 @@ class ConsultantApi(http.Controller):
     def me(self):
         """User login, hak aksesnya, daftar klien yang boleh dibuka, dan apakah asisten AI aktif di server."""
         from .api_ai import PROVIDER_LABELS, ai_provider  # api_ai mengimpor modul ini
+        from .api_vault import client_side_companies
         user = request.env.user
+        if not user.has_group('account.group_account_readonly'):  # direktur/PIC klien: hanya akun & login miliknya
+            return {'user': {'id': user.id, 'name': user.name, 'login': user.login},
+                    'rights': {'read': False, 'edit': False, 'manage': False, 'payroll': False},
+                    'ai': False, 'ai_provider': None, 'clients': [],
+                    'own_companies': [{'id': c.id, 'name': c.name} for c in client_side_companies(user)]}
         provider = ai_provider()
         return {
             'user': {'id': user.id, 'name': user.name, 'login': user.login},
             'rights': _rights(user),
             'ai': bool(provider),
             'ai_provider': PROVIDER_LABELS.get(provider),
-            'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or '', 'services': c._l10n_id_layes_services()}
+            'own_companies': [],
+            'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or '', 'services': c._l10n_id_layes_services(),
+                         'books_mode': c.l10n_id_layes_books_mode}
                         for c in user.company_ids.sorted('name')],
         }
 
@@ -390,6 +480,7 @@ class ConsultantApi(http.Controller):
     def clients(self):
         """Dashboard semua klien: status kewajiban pajak untuk masa ?period=YYYY-MM (default bulan lalu).
         Hanya klien dengan layanan "Pajak masa" kecuali ?all=1 (docs/prd-klien.md K5); `hidden` = jumlah yang disaring."""
+        _require_staff(request.env)
         start, end = _period(request.env)
         show_all = _arg('all') in ('1', 'true')
         companies = request.env.user.company_ids.sorted('name')

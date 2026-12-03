@@ -10,3 +10,10 @@ ai_log_own_rule,Log AI: staf membaca log miliknya,l10n_id_layes.ai.log,account.g
 ai_log_manager_rule,Log AI: Accounting Administrator membaca semua,l10n_id_layes.ai.log,account.group_account_manager,r,"[(1, '=', 1)]"
 ai_log_company_rule,Log AI multi-company,l10n_id_layes.ai.log,,crud,"[('company_id', 'in', company_ids)]"
 access_service_user,access.service.user,l10n_id_layes.service,base.group_user,r,
+access_tax_plan_read,access.tax.plan.read,l10n_id_layes.tax.plan,account.group_account_readonly,r,
+access_tax_plan_user,access.tax.plan.user,l10n_id_layes.tax.plan,account.group_account_user,crud,
+tax_plan_company_rule,Pajak ditangani multi-company,l10n_id_layes.tax.plan,,crud,"[('company_id', 'in', company_ids)]"
+access_client_document_user,access.client.document.user,l10n_id_layes.client.document,account.group_account_user,crud,
+client_document_company_rule,Dokumen perusahaan multi-company,l10n_id_layes.client.document,,crud,"[('company_id', 'in', company_ids)]"
+access_client_login_admin,access.client.login.admin,l10n_id_layes.client.login,base.group_system,r,
+access_client_login_log_admin,access.client.login.log.admin,l10n_id_layes.client.login.log,base.group_system,r,

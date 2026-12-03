@@ -28,7 +28,7 @@ from odoo.exceptions import UserError
 from odoo.tools.binary import BinaryBytes
 
 from ..models.client_profile import BUSINESS_TYPES, LEGAL_FORMS
-from .api import API, CLIENT, _arg, _require_json, _today
+from .api import API, CLIENT, _arg, _require_json, _require_staff, _today
 from .api_ai import _wa_number
 from .api_work import _check_fields, _to_date
 
@@ -41,9 +41,10 @@ LOGO_MAGIC = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff')
 PROFILE_FIELDS = {
     'name', 'legal_form', 'business_type', 'klu', 'vat', 'tku_branch', 'pkp', 'pkp_number', 'pkp_date', 'kpp',
     'street', 'street2', 'city', 'state_id', 'zip', 'phone', 'email', 'books_start', 'fiscal_year_end_month',
-    'fiscal_year_end_day', 'filing_since', 'services', 'manager_id', 'logo', 'contacts',
+    'fiscal_year_end_day', 'filing_since', 'services', 'manager_id', 'logo', 'contacts', 'kpp_phone', 'ar_name',
+    'ar_phone', 'ar_email', 'books_mode',
 }
-CONTACT_FIELDS = {'id', 'name', 'function', 'phone', 'email', 'primary'}
+CONTACT_FIELDS = {'id', 'name', 'function', 'phone', 'email', 'primary', 'vault_access'}
 BANK_FIELDS = {'bank_name', 'account_number', 'holder_name'}
 BANK_PATCH_FIELDS = BANK_FIELDS | {'active'}
 
@@ -62,6 +63,7 @@ def _manager(env):
 
 def _my_companies(env):
     """Allowed Companies pemanggil, termasuk yang diarsipkan (Odoo menyembunyikannya dari user.company_ids)."""
+    _require_staff(env)
     return env.user.with_context(active_test=False).company_ids
 
 
@@ -165,7 +167,8 @@ def _contacts(value):
         if email and '@' not in email:
             raise BadRequest(f'Email {name} tidak valid')
         rows.append({'id': c.get('id'), 'name': name, 'function': _text(c, 'function'), 'phone': _text(c, 'phone', 40),
-                     'email': email, 'primary': bool(c.get('primary'))})
+                     'email': email, 'primary': bool(c.get('primary')),
+                     'vault_access': bool(c.get('vault_access'))})
     if sum(r['primary'] for r in rows) > 1:
         raise BadRequest('Hanya satu kontak PIC utama')
     if rows and not any(r['primary'] for r in rows):
@@ -200,13 +203,23 @@ def _profile_vals(env, body, company=None):
     if 'pkp' in body or not company:
         vals['l10n_id_pkp'] = bool(body.get('pkp'))
     for key, field in (('pkp_number', 'l10n_id_pkp_number'), ('kpp', 'l10n_id_kpp'), ('street', 'street'),
-                       ('street2', 'street2'), ('city', 'city'), ('zip', 'zip'), ('phone', 'phone')):
+                       ('street2', 'street2'), ('city', 'city'), ('zip', 'zip'), ('phone', 'phone'),
+                       ('kpp_phone', 'l10n_id_layes_kpp_phone'), ('ar_name', 'l10n_id_layes_ar_name'),
+                       ('ar_phone', 'l10n_id_layes_ar_phone')):
         if key in body:
             vals[field] = _text(body, key)
     if 'pkp_date' in body:
         vals['l10n_id_pkp_date'] = _to_date(body['pkp_date'], 'pkp_date')
     if not vals.get('l10n_id_pkp', company.l10n_id_pkp if company else False):
         vals.update(l10n_id_pkp_number=False, l10n_id_pkp_date=False)
+    if 'ar_email' in body:
+        vals['l10n_id_layes_ar_email'] = _text(body, 'ar_email')
+        if vals['l10n_id_layes_ar_email'] and '@' not in vals['l10n_id_layes_ar_email']:
+            raise BadRequest('Email AR tidak valid')
+    if 'books_mode' in body:
+        if body['books_mode'] not in ('app', 'import'):
+            raise BadRequest('books_mode harus app atau import')
+        vals['l10n_id_layes_books_mode'] = body['books_mode']
     if 'email' in body:
         vals['email'] = _text(body, 'email')
         if vals['email'] and '@' not in vals['email']:
@@ -262,7 +275,7 @@ def _write_extra(company, extra):
         seen = company.env['res.partner']
         for row in extra['contacts']:
             vals = {'name': row['name'], 'function': row['function'], 'phone': row['phone'], 'email': row['email'],
-                    'l10n_id_layes_pic_primary': row['primary']}
+                    'l10n_id_layes_pic_primary': row['primary'], 'l10n_id_layes_vault_access': row['vault_access']}
             if row['id']:
                 contact = existing.filtered(lambda p: p.id == row['id'])
                 if not contact:
@@ -385,7 +398,7 @@ def _logo_url(company):
     return f'/web/image/res.company/{company.id}/logo/128x128?unique={int(company.write_date.timestamp())}'
 
 
-def _issues(company, contacts, banks):
+def _issues(company, contacts):
     services = company._l10n_id_layes_services()
     issues = []
     if not company.vat:
@@ -398,8 +411,6 @@ def _issues(company, contacts, banks):
         issues.append('Dipantau sejak kosong')
     if not contacts:
         issues.append('Tanpa kontak PIC')
-    if not any(b.active and b.bank_account_id for b in banks):
-        issues.append('Tanpa rekening bank')
     return issues
 
 
@@ -412,27 +423,29 @@ def _row(company):
         'city': company.city or None, 'services': company._l10n_id_layes_services(),
         'manager': {'id': company.l10n_id_layes_manager_id.id, 'name': company.l10n_id_layes_manager_id.name}
         if company.l10n_id_layes_manager_id else None,
-        'issues': _issues(company, _contact_records(company), _bank_journals(company, include_archived=False)),
+        'issues': _issues(company, _contact_records(company)),
     }
 
 
 def _contact(p):
     return {'id': p.id, 'name': p.name, 'function': p.function or None, 'phone': p.phone or None,
-            'email': p.email or None, 'primary': p.l10n_id_layes_pic_primary, 'whatsapp': _wa_number(p.phone)}
+            'email': p.email or None, 'primary': p.l10n_id_layes_pic_primary, 'whatsapp': _wa_number(p.phone),
+            'vault_access': p.l10n_id_layes_vault_access}
 
 
 def _profile(env, company):
     company = company.sudo()
     partner = company.partner_id
     contacts = _contact_records(company).sorted(lambda p: (not p.l10n_id_layes_pic_primary, p.id))
-    banks = _bank_journals(company)
     tku = partner._l10n_id_efaktur_tku_branch()
     return {
         **_row(company),
-        'issues': _issues(company, contacts, banks.filtered('active')),
         'tku_branch': tku, 'nitku': company.vat + tku if company.vat and len(company.vat) == 16 else None,
         'pkp_number': company.l10n_id_pkp_number or None, 'pkp_date': company.l10n_id_pkp_date,
         'klu': company.l10n_id_layes_klu or None,
+        'kpp_phone': company.l10n_id_layes_kpp_phone or None, 'ar_name': company.l10n_id_layes_ar_name or None,
+        'ar_phone': company.l10n_id_layes_ar_phone or None, 'ar_email': company.l10n_id_layes_ar_email or None,
+        'ar_whatsapp': _wa_number(company.l10n_id_layes_ar_phone), 'books_mode': company.l10n_id_layes_books_mode,
         'street': company.street or None, 'street2': company.street2 or None, 'zip': company.zip or None,
         'state': {'id': company.state_id.id, 'name': company.state_id.name} if company.state_id else None,
         'phone': company.phone or None, 'email': company.email or None,
@@ -441,7 +454,7 @@ def _profile(env, company):
         'fiscal_year_end': {'month': int(company.fiscalyear_last_month), 'day': company.fiscalyear_last_day},
         'filing_since': company.l10n_id_layes_filing_since,
         'lock_date': company.fiscalyear_lock_date, 'tax_lock_date': company.tax_lock_date,
-        'banks': [_bank(j) for j in banks],
+        'banks': [_bank(j) for j in _bank_journals(company)],
         'staff': [{'id': u.id, 'name': u.name, 'login': u.login} for u in _staff_of(company)],
         'created': {'date': company.create_date.date() if company.create_date else None,
                     'by': company.create_uid.name or None},

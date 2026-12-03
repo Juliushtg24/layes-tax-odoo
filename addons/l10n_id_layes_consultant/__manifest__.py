@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Indonesia - Akuntansi Layes: API Konsultan',
-    'version': '20.0.1.11.0',
+    'version': '20.0.1.12.0',
     'category': 'Accounting/Localizations',
     'countries': ['id'],
     'summary': 'JSON API untuk frontend konsultan pajak multi-klien (satu company = satu klien)',
@@ -16,6 +16,7 @@ Controller JSON (type="json2", login session Odoo) untuk aplikasi React konsulta
 * Ringkasan klien, Rekap PPN (lebih bayar dibawa), Rekap PPh 21, PPh 21 per karyawan + 1721-A1, Kredit Pajak
 * Laporan keuangan (layar/PDF/Excel), Neraca Saldo, Buku Besar, umur piutang & hutang, daftar aset & penyusutan
   komersial vs fiskal, daftar dokumen draft & terbaru
+* Pajak yang ditangani per klien per masa, akun & login klien (password terenkripsi), dokumen perusahaan
 * Koreksi fiskal, tutup buku (lock date), catatan tim per klien
 * Coretax: XML e-Faktur (modul bawaan l10n_id_efaktur_coretax), XML e-Bupot BPPU & BPMP, XML retur pajak masukan,
   nomor faktur & bukti potong Coretax, rekonsiliasi PPN
@@ -31,7 +32,8 @@ Lihat docs/api-konsultan.md.
     """,
     'author': 'Layes',
     'license': 'LGPL-3',
-    'depends': ['l10n_id_layes', 'resource'],  # resource: hari libur untuk menggeser tenggat pajak
+    # resource: hari libur untuk menggeser tenggat pajak; auth_signup: tautan masuk direktur/PIC klien
+    'depends': ['l10n_id_layes', 'resource', 'auth_signup'],
     'data': ['security/ir.access.csv', 'data/service_data.xml'],
     'installable': True,
     'application': False,

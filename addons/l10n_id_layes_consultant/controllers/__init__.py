@@ -9,3 +9,5 @@ from . import api_moves
 from . import api_process
 from . import api_import
 from . import api_clients
+from . import api_vault
+from . import api_balance

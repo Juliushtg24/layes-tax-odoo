@@ -15,7 +15,9 @@ from odoo.http.stream import content_disposition
 
 from odoo.addons.l10n_id_layes.wizard.financial_report import BULAN
 
-from .api import CLIENT, _client, _filing, _holidays, _int, _obligations, _require_json, _today
+from ..models.client_vault import DOCUMENT_KINDS
+from ..models.consultant import ANNUAL_CODE, OBLIGATION_CODES, YEAR_END_CODES
+from .api import CLIENT, _client, _filing, _holidays, _int, _obligations, _period, _require_json, _today
 
 FILING_FIELDS = {'period', 'obligation', 'report_date', 'bpe_number', 'ntpn', 'payment_date', 'note', 'attachment'}
 NOTE_FIELDS = {'body', 'pinned'}
@@ -46,13 +48,13 @@ def _decode_attachment(payload):
     if not isinstance(payload, dict) or not payload.get('data') or not payload.get('name'):
         raise BadRequest('attachment harus {name, mimetype, data (base64)}')
     if payload.get('mimetype') not in ATTACHMENT_TYPES:
-        raise BadRequest('Bukti lapor harus PDF, PNG atau JPG')
+        raise BadRequest('Berkas harus PDF, PNG atau JPG')
     try:
         raw = base64.b64decode(payload['data'], validate=True)
     except (binascii.Error, ValueError):
         raise BadRequest('attachment.data bukan base64')
     if len(raw) > MAX_ATTACHMENT:
-        raise BadRequest('Bukti lapor maksimal 10 MB')
+        raise BadRequest('Berkas maksimal 10 MB')
     return {'name': payload['name'][:200], 'raw': raw, 'mimetype': payload['mimetype']}
 
 
@@ -73,11 +75,14 @@ def _filing_vals(body, company):
         except (TypeError, ValueError):
             raise BadRequest('period harus YYYY-MM')
     if 'obligation' in body:
-        if body['obligation'] not in ('ppn', 'pph21', 'pph23', 'pph4_2'):
-            raise BadRequest('obligation harus ppn, pph21, pph23 atau pph4_2')
+        if body['obligation'] not in dict(OBLIGATION_CODES):
+            raise BadRequest('obligation tidak dikenal')
         if body['obligation'] == 'ppn' and not company.l10n_id_pkp:
             raise UserError('Klien bukan PKP, jadi tidak ada SPT Masa PPN.')
         vals['obligation'] = body['obligation']
+        if vals['obligation'] == ANNUAL_CODE and vals.get('period') \
+                and vals['period'] != company._l10n_id_layes_year_end(vals['period']):
+            raise BadRequest('SPT Tahunan dicatat di masa terakhir tahun buku')
     if 'report_date' in body:
         vals['report_date'] = _to_date(body['report_date'], 'report_date', required=True)
     if 'payment_date' in body:
@@ -95,6 +100,11 @@ def _note(rec, user):
         'updated': rec.write_date if rec.write_date and rec.write_date != rec.create_date else None,
         'can_edit': rec.create_uid == user or user.has_group('account.group_account_manager'),
     }
+
+
+def _require_bookkeeper(env):
+    if not env.user.has_group('account.group_account_user'):
+        raise Forbidden('Dokumen dan akun klien hanya untuk konsultan (grup Accounting).')
 
 
 def _get(env, model, record_id, company, label):
@@ -129,14 +139,14 @@ class ConsultantWorkApi(http.Controller):
         today = _today(env)
         year = _int('year', today.year)
         holidays = _holidays(env, company, date(year, 1, 1), date(year + 1, 2, 28))
-        codes = None if company.l10n_id_pkp else {'pph21', 'pph23', 'pph4_2'}
         months = []
         for m in range(1, 13):
             start = date(year, m, 1)
             end = start + relativedelta(months=1, days=-1)
             months.append({
                 'month': start.strftime('%Y-%m'), 'label': BULAN[m - 1], 'ended': end < today,
-                'obligations': _obligations(env, company, start, end, codes, holidays) if start <= today else [],
+                'obligations': _obligations(env, company, start, end, None, holidays, carry_annual=False)
+                if start <= today else [],
             })
         return {'year': year, 'today': today, 'months': months}
 
@@ -173,6 +183,78 @@ class ConsultantWorkApi(http.Controller):
         return request.make_response(attachment.raw.content, [
             ('Content-Type', attachment.mimetype or 'application/octet-stream'),
             ('Content-Disposition', content_disposition(attachment.name, 'inline'))])
+
+    # -- Pajak yang ditangani ----------------------------------------------
+    @http.route(CLIENT + '/tax-plan', type='json2', auth='user', methods=['GET', 'PUT'])
+    def tax_plan(self, client_id, **body):
+        """GET ?period=: pilihan pajak klien di masa itu. PUT {period, codes, once}: ganti daftarnya, hanya untuk masa
+        itu (once) atau mulai masa itu dan seterusnya. Data lapor yang sudah dicatat tidak berubah."""
+        env, company = _client(client_id)
+        Plan = env['l10n_id_layes.tax.plan']
+        if request.httprequest.method == 'PUT':
+            _require_json()
+            _check_fields(body, {'period', 'codes', 'once'})
+            codes = body.get('codes')
+            if not isinstance(codes, list) or not set(codes) <= set(dict(OBLIGATION_CODES)):
+                raise BadRequest('codes harus daftar kode pajak yang dikenal')
+            start, _end = _period(env)
+            once = bool(body.get('once'))
+            plans = Plan.search([('company_id', '=', company.id), ('period', '=', start)])
+            # Pilihan "seterusnya" juga berlaku di masa ini, jadi pengecualian satu masa yang lama dibuang.
+            plans.filtered(lambda p: p.once or not once).unlink()
+            Plan.create({'company_id': company.id, 'period': start, 'once': once, 'codes': ','.join(sorted(set(codes)))})
+        else:
+            start, _end = _period(env)
+        plans = Plan.search([('company_id', '=', company.id), ('period', '<=', start)])
+        active = company._l10n_id_layes_tax_codes(start)
+        recurring = company._l10n_id_layes_recurring_codes(plans)
+        return {
+            'period': start.strftime('%Y-%m'), 'once': any(p.once and p.period == start for p in plans),
+            'taxes': [{'code': code, 'label': label, 'active': code in active, 'recurring': code in recurring,
+                       'year_end': code in YEAR_END_CODES or code == ANNUAL_CODE}
+                      for code, label in OBLIGATION_CODES if code != 'ppn' or company.l10n_id_pkp],
+        }
+
+    # -- Dokumen perusahaan --------------------------------------------------
+    @http.route(CLIENT + '/company-documents', type='json2', auth='user', methods=['GET', 'POST'])
+    def company_documents(self, client_id, **body):
+        """GET: daftar dokumen perusahaan. POST {kind, attachment {name, mimetype, data}}: unggah."""
+        env, company = _client(client_id)
+        _require_bookkeeper(env)
+        Document = env['l10n_id_layes.client.document']
+        if request.httprequest.method == 'POST':
+            _require_json()
+            _check_fields(body, {'kind', 'attachment'})
+            if body.get('kind') not in dict(DOCUMENT_KINDS):
+                raise BadRequest('kind tidak dikenal')
+            vals = _decode_attachment(body.get('attachment'))
+            doc = Document.create({'company_id': company.id, 'kind': body['kind'], 'name': vals['name']})
+            doc.attachment_id = env['ir.attachment'].create({
+                **vals, 'res_model': doc._name, 'res_id': doc.id, 'company_id': company.id})
+        return {
+            'kinds': [{'value': v, 'label': label} for v, label in DOCUMENT_KINDS],
+            'documents': [{'id': d.id, 'kind': d.kind, 'name': d.name, 'size': d.attachment_id.file_size,
+                           'uploaded': d.create_date, 'by': d.create_uid.name}
+                          for d in Document.search([('company_id', '=', company.id)])],
+        }
+
+    @http.route(CLIENT + '/company-documents/<int:document_id>', type='json2', auth='user', methods=['DELETE'])
+    def delete_company_document(self, client_id, document_id):
+        _require_json()
+        env, company = _client(client_id)
+        _require_bookkeeper(env)
+        _get(env, 'l10n_id_layes.client.document', document_id, company, 'Dokumen').unlink()
+        return {'id': document_id, 'deleted': True}
+
+    @http.route(CLIENT + '/company-documents/<int:document_id>/file', type='http', auth='user', methods=['GET'],
+                readonly=True)
+    def company_document_file(self, client_id, document_id, **_kw):
+        env, company = _client(client_id)
+        _require_bookkeeper(env)
+        doc = _get(env, 'l10n_id_layes.client.document', document_id, company, 'Dokumen')
+        return request.make_response(doc.attachment_id.raw.content, [
+            ('Content-Type', doc.attachment_id.mimetype or 'application/octet-stream'),
+            ('Content-Disposition', content_disposition(doc.name))])
 
     # -- Catatan tim -------------------------------------------------------
     @http.route(CLIENT + '/notes', type='json2', auth='user', methods=['GET', 'POST'])
