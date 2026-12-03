@@ -184,6 +184,29 @@ class TestConsultantApi(HttpCase):
         self.assertEqual(listed(''), {**cash, **entry})
         self.assertEqual(self.url_open(f'{self.url}/documents?type=bukan').status_code, 400)
 
+    def test_document_list_cash_direction_and_counts(self):
+        Move = self.env['account.move'].with_company(self.company)
+        Account = self.env['account.account'].with_company(self.company)
+        journal = self.env['account.journal'].with_company(self.company).create(
+            {'name': 'Uji kas', 'code': 'UKAS', 'type': 'cash', 'company_id': self.company.id})
+        cash, bank, other = (Account.create({'name': f'Uji {code}', 'code': code, 'account_type': kind}) for code, kind in
+                             (('99911', 'asset_cash'), ('99912', 'asset_cash'), ('99913', 'expense')))
+
+        def entry(debit, credit, day=10):
+            return Move.create({'move_type': 'entry', 'journal_id': journal.id, 'date': date(2025, 6, day), 'ref': 'UJI-ARAH',
+                                'line_ids': [Command.create({'account_id': debit.id, 'debit': 700, 'credit': 0}),
+                                             Command.create({'account_id': credit.id, 'debit': 0, 'credit': 700})]})
+
+        into, out, transfer = entry(cash, other), entry(other, cash), entry(bank, cash)
+        entry(cash, other, day=30).action_post()
+        res = self.url_open(f'{self.url}/documents?q=UJI-ARAH&type=cash&state=draft&date_to=2025-06-29').json()
+        self.assertEqual({d['id']: (d['cash_in'], d['cash_out']) for d in res['documents']},
+                         {into.id: (700, 0), out.id: (0, 700), transfer.id: (700, 700)})
+        self.assertFalse(any(d['generated'] for d in res['documents']))
+        self.assertEqual(res['counts'], {'draft': 3, 'posted': 0})  # yang terposting di luar rentang tanggal
+        res = self.url_open(f'{self.url}/documents?q=UJI-ARAH&type=cash&state=draft').json()
+        self.assertEqual((res['total'], res['counts']), (3, {'draft': 3, 'posted': 1}))
+
     def test_document_post_and_reset(self):
         Move = self.env['account.move'].with_company(self.company)
         partner = self.env['res.partner'].create({'name': 'Mitra Uji Posting'})
