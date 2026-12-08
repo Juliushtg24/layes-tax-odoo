@@ -1,6 +1,6 @@
 # PRD & desain: Kazu AI, asisten akuntan (chat + panel samping)
 
-Status: **disetujui** 8 Des 2026 (K1–K5, §3; O1–O5 diterima sesuai usulan, §13). Sedang F0 (spike).
+Status: **disetujui** 8 Des 2026 (K1–K5, §3; O1–O5 diterima sesuai usulan, §13). F0–F3 selesai (§14–§17); berikutnya F4.
 Modul `l10n_id_layes_consultant` + frontend `../frontend`.
 Pembaca: tim Layes (konsultan dan pengembang).
 
@@ -504,3 +504,46 @@ Beda dari rencana, dengan alasan:
   "Siapa yang menunggak > 90 hari?" membuat nano bertanya balik piutang atau hutang.
 - **Batas fitur AI lain** (`ai_daily_limit`) pindah dari Riwayat AI ke Pengaturan AI, sesuai §10.
 - Halaman lain belum responsif (mis. garis tenggat dashboard di 360px). Di luar F2 (§2).
+
+## 17. Catatan F3 (8 Des 2026)
+
+Backend `controllers/chat_drafts.py` + endpoint `PATCH .../blocks/<key>`; frontend `DraftBlock`, "Ubah di form" di
+`DocumentForm`, isian awal `ReminderDialog`, satu saran usulan per halaman. Tes `tests/test_chat_drafts.py` (salin
+tagihan → pratinjau → `POST /moves` → status kartu; nama tidak dikenal/ambigu; jurnal tidak seimbang; kas & bank;
+catatan; pengingat; saklar mati); suite penuh 83 tes lulus. Dicoba dengan `gpt-5.4-nano` di `layes_fase1`: 7 permintaan
+(tagihan "seperti November", tagihan dengan harga baru, bayar listrik dari kas, setoran modal ke bank, catatan tim,
+pengingat WhatsApp, "posting semua draft") × 3 run. Putaran akhir: semua usulan benar (jenis, mitra, akun, jurnal,
+total), tanpa peringatan angka, dan permintaan posting tidak pernah diklaim berhasil.
+
+Cara kerja dan beda dari rencana, dengan alasan:
+
+- **Model menulis nama, server mencari id.** Mitra, produk, akun (kode atau nama), pajak dan jurnal dicari di klien
+  itu: persis → mengandung → semua kata. Tidak ketemu atau lebih dari satu → galat ke model berisi kandidat, model
+  bertanya ke staf. Contoh nyata: "Bank Mandiri" cocok dengan dua jurnal.
+- **"Seperti bulan lalu"** = `copy_from_move_id`: mitra, jurnal dan baris disalin; baris ke-i di `lines` hanya menimpa
+  isian yang tidak null. Referensi dokumen asal tidak disalin.
+- **Body `POST /moves` disusun dari hasil pratinjau** (akun, pajak, harga default produk sudah terisi), jadi yang
+  disimpan sama dengan kartu. Form "Ubah di form" menerima isian yang sama lewat state riwayat browser.
+- **Tool baru `list_accounts(client_id, kind)`** (hanya bila usulan draft aktif). Nama akun di bagan sebagian berbahasa
+  Inggris ("Electricity"), jadi "listrik" tidak bisa dicari dengan nama. Tanpa tool ini model menolak mencatat.
+- **Kas & bank**: bila jurnal kas/bank tanpa baris akun kasnya, server menambah baris kas penyeimbang dari akun default
+  jurnal (sama dengan form Kas & bank). Tanpa jurnal, baris yang memakai akun kas sebuah jurnal kas/bank membuat
+  dokumen masuk jurnal itu, bukan jurnal umum. Sebelumnya bayar listrik dari kas masuk daftar Jurnal.
+- **`ref` hanya dari teks staf.** Model mengarang referensi ("HW-SRV") di 2 dari 3 run walau sudah dilarang di
+  deskripsi tool; server membuang `ref` yang tidak ada di pesan staf.
+- **Angka yang ditulis staf** boleh diulang di jawaban dan tidak dianggap angka karangan oleh cek angka. Tanpa ini satu
+  run menolak membuat usulan karena "Rp 1.250.000 bukan dari hasil tool".
+- **`propose_reminder` tidak memanggil model.** Kartu berisi fakta dari `reminder_facts`; tombol "Buat draf pesan"
+  membuka `ReminderDialog` yang ada (fitur log `reminder_draft`, kuota `ai_daily_limit`). Instruksi hanya diisi bila
+  staf memintanya; sebelumnya model menyalin seluruh permintaan ke kolom instruksi.
+- **Peringatan di kartu** (tidak memblokir): tanggal di periode yang dikunci; dokumen sejenis untuk mitra yang sama di
+  bulan yang sama dengan total sama (cegah dobel saat "seperti bulan lalu").
+- **Status kartu**: `proposed` → `saved` (final, dengan `move_id`/`note_id` yang dicek milik klien kartu) atau
+  `dismissed` ("Tampilkan lagi" mengembalikannya). Simpan lewat "Ubah di form" juga menandai kartu tersimpan.
+- Jawaban dibuka dengan "Usulan … siap diperiksa di kartu di bawah". Hasil tool memakai kode status
+  (`kartu_usulan_tampil_belum_disimpan`), karena kalimat penjelasan di hasil tool diulang mentah oleh model.
+- Perbaikan di luar Kazu yang ditemukan saat uji: sinkronisasi `?masa=` di Shell membuang state riwayat (isian form
+  hilang); footer lengket form dokumen tertutup tombol Kazu (`has-fab`).
+
+Belum: membuat mitra atau produk baru dari chat (kartu menyebut nama tidak ditemukan; staf menambahkannya di form),
+retur yang menautkan dokumen asal, diskon per baris lewat chat.

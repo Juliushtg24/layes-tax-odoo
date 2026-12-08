@@ -9,3 +9,4 @@ from . import test_import
 from . import test_clients
 from . import test_vault
 from . import test_chat
+from . import test_chat_drafts
