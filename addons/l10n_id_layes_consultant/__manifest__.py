@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Indonesia - Akuntansi Layes: API Konsultan',
-    'version': '20.0.1.12.0',
+    'version': '20.0.1.13.0',
     'category': 'Accounting/Localizations',
     'countries': ['id'],
     'summary': 'JSON API untuk frontend konsultan pajak multi-klien (satu company = satu klien)',
@@ -27,6 +27,8 @@ Controller JSON (type="json2", login session Odoo) untuk aplikasi React konsulta
 * Asisten AI (Anthropic atau OpenAI, opsional): baca bukti lapor SPT untuk mengisi form, draf pesan pengingat ke klien. Butuh paket
   python `anthropic`/`openai` (Dockerfile) dan ANTHROPIC_API_KEY atau OPENAI_API_KEY; tanpa itu fitur AI mati.
   Setiap permintaan dicatat (l10n_id_layes.ai.log) dengan batas harian per staf; riwayat di GET /ai/history.
+* Kazu AI: chatbot akuntan untuk staf (OpenAI, function tools di atas endpoint yang sama, hanya baca + tautan),
+  percakapan tersimpan, bisa dimatikan lewat GET/PATCH /ai/settings. Lihat docs/prd-asisten-chat.md.
 
 Lihat docs/api-konsultan.md.
     """,

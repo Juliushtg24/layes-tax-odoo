@@ -8,3 +8,4 @@ from . import test_process
 from . import test_import
 from . import test_clients
 from . import test_vault
+from . import test_chat
