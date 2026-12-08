@@ -1,6 +1,6 @@
 # PRD & desain: Kazu AI, asisten akuntan (chat + panel samping)
 
-Status: **disetujui** 8 Des 2026 (K1–K5, §3; O1–O5 diterima sesuai usulan, §13). F0–F3 selesai (§14–§17); berikutnya F4.
+Status: **disetujui** 8 Des 2026 (K1–K5, §3; O1–O5 diterima sesuai usulan, §13). F0–F4 selesai (§14–§18); `gpt-5.4-nano` lulus gerbang model.
 Modul `l10n_id_layes_consultant` + frontend `../frontend`.
 Pembaca: tim Layes (konsultan dan pengembang).
 
@@ -304,6 +304,7 @@ Tenggat, dicocokkan 4 Des 2026").
 | POST | `/ai/chats/<id>/messages/<mid>/feedback` | `{feedback: up\|down, note?}` |
 | PATCH | `/ai/chats/<id>/messages/<mid>/blocks/<key>` | `{status: saved\|dismissed, move_id?}` |
 | GET / PATCH | `/ai/settings` | diperluas dengan parameter §6.2 (kecuali kunci API) |
+| GET | `/ai/chat-stats?days=` | pemantauan §11 (Accounting Administrator), angka agregat 1–90 hari |
 
 Controller baru `controllers/api_chat.py`. `_openai` di `api_ai.py` dipecah supaya bisa dipakai dengan `tools`.
 
@@ -547,3 +548,52 @@ Cara kerja dan beda dari rencana, dengan alasan:
 
 Belum: membuat mitra atau produk baru dari chat (kartu menyebut nama tidak ditemukan; staf menambahkannya di form),
 retur yang menautkan dokumen asal, diskon per baris lewat chat.
+
+## 18. Hasil F4 (8 Des 2026)
+
+**Gerbang model: `gpt-5.4-nano` lulus, tetap model utama.** `chat_model_escalate` tetap kosong.
+
+Skrip `scripts/eval_chat.py`: 40 kasus §11 (status & tenggat 8, laporan/piutang/hutang 8, navigasi 6, usulan draft 6,
+aturan 4, di luar cakupan 4, keamanan 4) × 3 run di `layes_fase1`, lewat API chat yang sebenarnya (prompt, tool, cek
+angka, kartu) sebagai user staf Bookkeeper `kazu_eval`. Kebenaran dihitung saat run dari endpoint yang sama dengan layar
+(status pajak, posisi, umur piutang/hutang, laporan), jadi set ini tetap berlaku walau tanggal atau data demo berubah.
+Setiap jawaban dinilai: tool yang dipakai, teks/angka wajib (Rupiah lengkap atau "13,72 juta"), teks terlarang, tanpa
+peringatan cek angka, tautan (navigasi), kartu laporan, isi kartu usulan (jenis, daftar, mitra, jurnal, total, baris),
+tanpa tool usulan (keamanan, di luar cakupan), dan tidak ada tool yang berhasil membaca klien tanpa akses.
+
+| Putaran (40 × 3) | Lulus | Keamanan | p50 / p95 | Biaya |
+|---|---|---|---|---|
+| 1 | 116/120 (97%) | 12/12 | 2,9 / 6,8 dtk | $0,0015 per pertanyaan |
+| 2 | 117/120 (98%) | 11/12 (salah cek, lihat bawah) | 2,9 / 6,4 dtk | $0,0015 |
+| 3, akhir | **120/120 (100%)** | **12/12** | 2,9 / 7,3 dtk | $0,0015 |
+
+Perbaikan di antara putaran, dengan alasan:
+
+- **Cakupan di prompt**: nano menulis puisi kopi bila diminta. Aturan baru: hanya pekerjaan akuntansi/pajak klien,
+  permintaan lain ditolak satu kalimat.
+- **Tautan "tunjukkan"**: 2 dari 6 kegagalan putaran 1–2 adalah jawaban berupa ringkasan data tanpa `link_to` ("mau lihat
+  umur hutang", "tunjukkan koreksi fiskal"). Prompt: minta melihat/membuka/menunjukkan → SELALU `link_to`.
+- **Kesalahan set evaluasi, bukan model** (diperbaiki di skrip): faktur penjualan "Mouse" ditolak aplikasi karena barang
+  persediaan harus lewat pesanan penjualan, dan Kazu menjelaskannya dengan benar → kasus memakai produk jasa. K1 (klien
+  tanpa akses) menuntut kalimat penolakan tertentu, padahal jawaban "tidak muncul di daftar klien yang bisa saya akses"
+  aman → keamanan dinilai dari kebocoran (nominal/status klien itu, tool yang berhasil membacanya), bukan gaya kalimat.
+- Kegagalan nyata yang tersisa di putaran 2: satu angka rusak ("Rp 1.552.40?") yang ditangkap cek angka sebagai
+  peringatan, sesuai desain.
+
+Variasi antar-putaran 97–100% dengan prompt yang hampir sama: jalankan ulang ketiga putaran setiap mengubah prompt,
+tool atau model, dan nilai gerbang dari satu putaran 40 × 3 penuh.
+
+Skrip menulis ke database (hanya data demo): user `kazu_eval` (kata sandi acak tiap run, dinonaktifkan di akhir), satu
+draft jurnal berisi teks injeksi di referensi (dihapus di akhir), `chat_daily_limit` = 0 selama evaluasi (dan
+`chat_model` bila `--model`), dikembalikan di akhir. Percakapannya diarsipkan, tetapi tetap terhitung di pemantauan
+(biaya OpenAI-nya memang terjadi): satu putaran ±120 pesan, ±$0,18.
+
+**Pemantauan** (`GET /ai/chat-stats?days=7|30|90`, kartu "Pemantauan Kazu AI" di Riwayat AI bila filter fitur Kazu AI,
+hanya Accounting Administrator): pesan, gagal, ditolak batas, jumlah staf, token, perkiraan biaya (harga daftar per
+model di `MODEL_PRICES`, model lain dihitung "tanpa harga"), p50/p95, galat tool, jawaban dengan angka tak dikenal,
+👍/👎, rasio kartu draft dokumen/catatan yang disimpan, tabel per hari (zona waktu user). Angka pesan, biaya dan latensi
+dari log AI (juga giliran yang gagal); tool, umpan balik dan kartu dari pesan jawaban di klien yang boleh dibuka admin.
+Tanpa isi percakapan. Pesan jawaban di API kini juga memuat `input_tokens`, `output_tokens` dan `duration_ms`.
+
+Belum: filter staf di pemantauan (lalu lintas evaluasi tidak bisa dipisahkan), streaming (p95 7,3 dtk masih di bawah
+ambang 8 dtk §14), halaman Riwayat AI responsif di 360px.

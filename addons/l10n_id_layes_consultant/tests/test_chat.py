@@ -247,3 +247,38 @@ class TestChatApi(HttpCase):
             self.assertEqual((got['chat_model'], got['chat_drafts_enabled'], got['openai_key']), ('gpt-5.4-mini', False, True))
             for bad in ({'chat_model': 'GPT 5!'}, {'chat_enabled': 'ya'}, {'chat_max_tool_rounds': 0}, {'openai_key': 'x'}):
                 self.assertEqual(self.req('PATCH', '/ai/settings', bad).status_code, 400, bad)
+
+    def test_chat_stats(self):
+        Log = self.env['l10n_id_layes.ai.log'].sudo()
+        base = {'user_id': self.staff.id, 'company_id': self.company.id, 'feature': 'chat', 'provider': 'openai'}
+        Log.create([{**base, 'status': 'ok', 'model': 'gpt-5.4-nano-2026-03-01', 'duration_ms': ms,
+                     'input_tokens': 5000, 'output_tokens': 400} for ms in (1000, 2000, 3000, 9000)])
+        Log.create([{**base, 'status': 'error', 'error': 'timeout'},
+                    {**base, 'status': 'ok', 'model': 'model-lain', 'duration_ms': 500, 'input_tokens': 10, 'output_tokens': 1},
+                    {**base, 'feature': 'reminder_draft', 'status': 'ok', 'model': 'gpt-5.4-nano', 'duration_ms': 100},
+                    {**base, 'company_id': self.other.id, 'status': 'ok', 'model': 'gpt-5.4-nano', 'duration_ms': 100}])
+        chat = self.env['l10n_id_layes.ai.chat'].sudo().create({'user_id': self.staff.id, 'company_id': self.company.id})
+        drafts = [{'key': 'd1', 'kind': 'move', 'status': 'saved'}, {'key': 'd2', 'kind': 'note', 'status': 'dismissed'},
+                  {'key': 'd3', 'kind': 'reminder', 'status': 'proposed'}]
+        self.env['l10n_id_layes.ai.chat.message'].sudo().create([
+            {'chat_id': chat.id, 'role': 'assistant', 'content': 'a', 'feedback': 'up', 'blocks': {'drafts': drafts},
+             'tool_calls': [{'name': 'aging', 'ok': True}, {'name': 'propose_move', 'ok': False}]},
+            {'chat_id': chat.id, 'role': 'assistant', 'content': 'b', 'feedback': 'down', 'warnings': ['Rp 9']},
+            {'chat_id': chat.id, 'role': 'user', 'content': 'c'}])
+        with mute_logger('odoo.http'):
+            self.authenticate('staf_kazu', 'staf_kazu_pw1')
+            self.assertEqual(self.req('GET', '/ai/chat-stats').status_code, 403)
+            self.authenticate('admin', 'admin')
+            self.assertEqual(self.req('GET', '/ai/chat-stats?days=0').status_code, 400)
+        stats = self.req('GET', '/ai/chat-stats?days=7').json()
+        t = stats['totals']
+        # log klien di luar Allowed Companies admin (Klien Lain Kazu) dan fitur lain tidak dihitung
+        self.assertEqual((t['messages'], t['errors'], t['users'], t['cost_unknown']), (5, 1, 1, 1))
+        self.assertEqual((t['p50_ms'], t['p95_ms']), (2000, 9000))
+        self.assertAlmostEqual(t['cost_usd'], round(4 * (5000 * 0.20 + 400 * 1.25) / 1e6, 4))
+        self.assertEqual((t['tool_calls'], t['tool_errors'], t['feedback_up'], t['feedback_down'], t['number_warnings']),
+                         (2, 1, 1, 1, 1))
+        self.assertEqual((t['drafts_proposed'], t['drafts_saved'], t['drafts_dismissed']), (2, 1, 1))
+        self.assertEqual(len(stats['daily']), 7)
+        self.assertEqual(stats['daily'][-1]['messages'], 5)
+        self.assertEqual(stats['models'][0], {'model': 'gpt-5.4-nano-2026-03-01', 'messages': 4})
