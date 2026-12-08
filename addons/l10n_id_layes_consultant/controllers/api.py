@@ -457,12 +457,13 @@ class ConsultantApi(http.Controller):
     def me(self):
         """User login, hak aksesnya, daftar klien yang boleh dibuka, dan apakah asisten AI aktif di server."""
         from .api_ai import PROVIDER_LABELS, ai_provider  # api_ai mengimpor modul ini
+        from .api_chat import chat_flags
         from .api_vault import client_side_companies
         user = request.env.user
         if not user.has_group('account.group_account_readonly'):  # direktur/PIC klien: hanya akun & login miliknya
             return {'user': {'id': user.id, 'name': user.name, 'login': user.login},
                     'rights': {'read': False, 'edit': False, 'manage': False, 'payroll': False},
-                    'ai': False, 'ai_provider': None, 'clients': [],
+                    'ai': False, 'ai_provider': None, 'chat': chat_flags(request.env), 'clients': [],
                     'own_companies': [{'id': c.id, 'name': c.name} for c in client_side_companies(user)]}
         provider = ai_provider()
         return {
@@ -470,6 +471,7 @@ class ConsultantApi(http.Controller):
             'rights': _rights(user),
             'ai': bool(provider),
             'ai_provider': PROVIDER_LABELS.get(provider),
+            'chat': chat_flags(request.env),
             'own_companies': [],
             'clients': [{'id': c.id, 'name': c.name, 'vat': c.vat or '', 'services': c._l10n_id_layes_services(),
                          'books_mode': c.l10n_id_layes_books_mode}

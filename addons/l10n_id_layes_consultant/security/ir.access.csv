@@ -9,6 +9,12 @@ access_ai_log_user,access.ai.log.user,l10n_id_layes.ai.log,account.group_account
 ai_log_own_rule,Log AI: staf membaca log miliknya,l10n_id_layes.ai.log,account.group_account_user,r,"[('user_id', '=', user.id)]"
 ai_log_manager_rule,Log AI: Accounting Administrator membaca semua,l10n_id_layes.ai.log,account.group_account_manager,r,"[(1, '=', 1)]"
 ai_log_company_rule,Log AI multi-company,l10n_id_layes.ai.log,,crud,"[('company_id', 'in', company_ids)]"
+access_ai_chat_user,access.ai.chat.user,l10n_id_layes.ai.chat,account.group_account_user,r,
+ai_chat_own_rule,Kazu AI: staf membaca percakapannya,l10n_id_layes.ai.chat,account.group_account_user,r,"[('user_id', '=', user.id)]"
+ai_chat_manager_rule,Kazu AI: Accounting Administrator membaca semua,l10n_id_layes.ai.chat,account.group_account_manager,r,"[(1, '=', 1)]"
+access_ai_chat_message_user,access.ai.chat.message.user,l10n_id_layes.ai.chat.message,account.group_account_user,r,
+ai_chat_message_own_rule,Kazu AI: pesan percakapan sendiri,l10n_id_layes.ai.chat.message,account.group_account_user,r,"[('chat_id.user_id', '=', user.id)]"
+ai_chat_message_manager_rule,Kazu AI: Accounting Administrator membaca semua pesan,l10n_id_layes.ai.chat.message,account.group_account_manager,r,"[(1, '=', 1)]"
 access_service_user,access.service.user,l10n_id_layes.service,base.group_user,r,
 access_tax_plan_read,access.tax.plan.read,l10n_id_layes.tax.plan,account.group_account_readonly,r,
 access_tax_plan_user,access.tax.plan.user,l10n_id_layes.tax.plan,account.group_account_user,crud,

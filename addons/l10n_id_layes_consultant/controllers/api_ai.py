@@ -29,6 +29,7 @@ from odoo.http import request
 
 from .api import API, CLIENT, OBLIGATIONS, _arg, _client, _int, _obligations, _require_json, _today
 from .api_work import _check_fields, _decode_attachment
+from ..models.ai_chat import CHAT_PARAMS, chat_settings
 from ..models.ai_log import DAILY_LIMIT_PARAM, DEFAULT_DAILY_LIMIT
 from ..models.consultant import ANNUAL_CODE
 
@@ -546,8 +547,11 @@ def review_move_extraction(env, company, move_type, data, today):
 LOG = 'l10n_id_layes.ai.log'
 
 
-def daily_limit(env):
-    """Batas permintaan AI berhasil per staf per hari (ir.config_parameter); 0 = tanpa batas."""
+def daily_limit(env, chat=False):
+    """Batas permintaan AI berhasil per staf per hari (ir.config_parameter); 0 = tanpa batas. Kazu AI (chat) punya
+    batas pesan sendiri."""
+    if chat:
+        return max(0, chat_settings(env)['chat_daily_limit'])
     return max(0, env['ir.config_parameter'].sudo().get_int(DAILY_LIMIT_PARAM, DEFAULT_DAILY_LIMIT))
 
 
@@ -557,11 +561,13 @@ def _day_start_utc(env):
     return datetime.combine(_today(env), dtime.min, tz).astimezone(UTC).replace(tzinfo=None)
 
 
-def usage_today(env):
-    """{used, limit}: hanya permintaan berhasil yang dihitung (gagal karena layanan AI tidak memakan kuota)."""
+def usage_today(env, chat=False):
+    """{used, limit}: hanya permintaan berhasil yang dihitung (gagal karena layanan AI tidak memakan kuota). Pesan
+    Kazu AI dan fitur AI lain dihitung terpisah."""
     used = env[LOG].sudo().search_count([('user_id', '=', env.uid), ('status', '=', 'ok'),
+                                         ('feature', '=' if chat else '!=', 'chat'),
                                          ('create_date', '>=', _day_start_utc(env))])
-    return {'used': used, 'limit': daily_limit(env)}
+    return {'used': used, 'limit': daily_limit(env, chat)}
 
 
 def _write_log(env, vals):
@@ -592,9 +598,12 @@ class _AiRun:
         self.env = env
         self.base = {'company_id': company.id, 'feature': feature, 'summary': summary[:200]}
         self.meta, self.result = {}, None
-        self.usage = usage_today(env)
+        self.usage = usage_today(env, chat=feature == 'chat')
         if self.usage['limit'] and self.usage['used'] >= self.usage['limit']:
             _write_log(env, {**self.base, 'status': 'limited'})
+            if feature == 'chat':
+                raise TooManyRequests(f"Batas harian Kazu AI ({self.usage['limit']} pesan per staf) sudah tercapai. Coba "
+                                      'lagi besok, atau minta Accounting Administrator menaikkan batasnya.')
             raise TooManyRequests(
                 f"Batas harian asisten AI ({self.usage['limit']} permintaan per staf) sudah tercapai. Coba lagi besok, "
                 'atau minta Accounting Administrator menaikkan batasnya di menu Riwayat AI.')
@@ -760,17 +769,27 @@ class ConsultantAiApi(http.Controller):
             raise NotFound('Log AI tidak ditemukan')
         return _log_dict(rec, full=True)
 
-    @http.route(API + '/ai/settings', type='json2', auth='user', methods=['PATCH'])
+    @http.route(API + '/ai/settings', type='json2', auth='user', methods=['GET', 'PATCH'])
     def settings(self, **body):
-        """PATCH {daily_limit: int >= 0 (0 = tanpa batas)}: batas harian per staf. Accounting Administrator; ditulis
-        dengan sudo karena ir.config_parameter hanya boleh ditulis Settings."""
-        _require_json()
+        """GET: semua pengaturan AI + Kazu AI (docs/prd-asisten-chat.md §6.2) dan apakah kunci OpenAI terpasang.
+        PATCH {daily_limit?: int 0-10000 (0 = tanpa batas), chat_*?}: hanya kunci yang dikirim, dikembalikan apa adanya.
+        Accounting Administrator; ditulis dengan sudo karena ir.config_parameter hanya boleh ditulis Settings."""
+        from .api_chat import chat_available, save_chat_settings, validate_chat_settings
         env = request.env
         if not env.user.has_group('account.group_account_manager'):
-            raise Forbidden('Mengatur batas AI hanya untuk grup Accounting Administrator di Odoo.')
-        _check_fields(body, {'daily_limit'})
-        value = body.get('daily_limit')
-        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 10000:
-            raise BadRequest('daily_limit harus bilangan bulat 0-10000')
-        env['ir.config_parameter'].sudo().set_int(DAILY_LIMIT_PARAM, value)
-        return {'daily_limit': value}
+            raise Forbidden('Mengatur AI hanya untuk grup Accounting Administrator di Odoo.')
+        if request.httprequest.method == 'GET':
+            return {'daily_limit': daily_limit(env), **chat_settings(env), 'openai_key': chat_available()}
+        _require_json()
+        _check_fields(body, {'daily_limit', *(key for key, _k, _d in CHAT_PARAMS)})
+        out = {}
+        if 'daily_limit' in body:
+            value = body['daily_limit']
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 10000:
+                raise BadRequest('daily_limit harus bilangan bulat 0-10000')
+            out['daily_limit'] = value
+        chat = validate_chat_settings(body)
+        if 'daily_limit' in out:
+            env['ir.config_parameter'].sudo().set_int(DAILY_LIMIT_PARAM, out['daily_limit'])
+        save_chat_settings(env, chat)
+        return {**out, **chat}
